@@ -1,0 +1,29 @@
+# ===== 凭证 / 隐私（绝不提交）=====
+config.yaml
+cookies.txt
+**/Cookie..txt
+**/Cookie.txt
+*.cookies
+.cookies_imported
+.tokens.yaml
+
+# ===== Python 缓存 =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# ===== 下载产物 / 临时 =====
+downloads/
+*.part
+*.tmp
+*.log
+.pytest_cache/
+
+# ===== 编辑器 =====
+.vscode/
+.idea/
+*.swp

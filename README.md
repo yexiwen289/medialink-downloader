@@ -1,0 +1,141 @@
+# medialink
+
+一份可运行的链接解析 + 下载 + 后处理框架。输入任意分享文案，输出结构化结果并落盘。
+
+## 安装
+
+```bash
+pip install -r requirements.txt   # 或 pip install -e .
+python tools/import_cookies.py <浏览器导出的Cookie.json> config.yaml
+```
+
+`import_cookies.py` 按域名拆分 Cookie，过滤过期项，生成 `config.yaml` 与各平台 Cookie header，同时生成 yt-dlp 用的 `cookies.txt`。Cookie 文件含敏感信息，勿提交仓库。手动配置可复制 `config.example.yaml`。
+
+**桌面 GUI**（PySide6）：
+
+```bash
+pip install "PySide6-Essentials>=6.6" -i https://pypi.org/simple   # 或 pip install -e ".[gui]"
+python -m medialink.gui
+```
+
+三个标签页：解析/下载（链接输入、结果表、进度条）、支持平台（18 个）、凭证状态。解析与下载都在后台线程执行，不卡界面。
+
+系统依赖：`ffmpeg`（合并分片 / 转封装 / 转码）。可选：`aria2`。
+
+**下载加速**（免费范围内最大化速度，不绕过鉴权/会员限制）：
+- `accelerate: auto`（默认）：直链支持 HTTP Range 时自动分片并发（标准协议能力，等同 aria2/IDM 的常规多连接），按 `connections` 并行下载再拼接；不支持 Range 或文件 < `range_min_size` 时自动回退单连接。
+- `accelerate: single`：强制单连接。
+- `accelerate: aria2`：用已有 aria2 RPC（`aria2_rpc` / `aria2_secret`）。
+- 本地限速测试：1MB 文件单连接 6.3 MB/s → 8 连接 14 MB/s（约 2.2×），MD5 一致。真实提升取决于服务端是否按 IP 总限速。
+
+## 使用
+
+推荐用完整 CLI（子命令式）：
+
+```bash
+python -m medialink.cli_full platforms                 # 列出内置平台
+python -m medialink.cli_full platforms --all           # 列出 yt-dlp 全部 1745 个站点
+python -m medialink.cli_full check                     # 检查登录凭证
+python -m medialink.cli_full resolve <链接...>          # 仅解析出直链
+python -m medialink.cli_full download <链接...> -o dl   # 解析并下载
+python -m medialink.cli_full resolve <链接...> -e       # 平台解析 + 叠加通爬补充
+python -m medialink.cli_full resolve <链接...> -t       # 提取页面全部文本（含禁选/CSS伪元素）
+python -m medialink.cli_full resolve -f links.txt --json # 从文件批量读取 + JSON 输出
+```
+
+旧的 `python -m medialink.cli "分享文案" -o downloads --resolve-only` 仍可用，每行输出一个 JSON。
+
+**叠加通爬**：GUI 勾选「叠加通爬」或 CLI 加 `-e/--enrich`——对平台链接先用平台解析器解析，再叠加通用爬取补页面上其它资源。平台结果为主（主直链/类型/后处理不变），额外资源去重后放进 `extra['extra_files']`，pipeline 下载完主资源后统一下载。通爬失败不影响平台主结果。
+
+**页面文本提取**：GUI 勾选「提取页面文本」或 CLI 加 `-t/--text`——导出页面显示的全部文本到 `extra['page_text']`（GUI 结果表双击该行查看/保存为 txt）。能力：语义化块（标题/段落/列表）、`user-select:none` 禁选文字、CSS `::before/::after` 的 `content` 注入文字、canvas/SVG 的 aria-label 提示、iframe 递归、doctype/脚本/样式噪音过滤。
+
+**SPA 支持**：静态文本 < `text_browser_min_chars`(120) 时自动降级到无头浏览器（Edge/Chrome CDP，`websocket-client`），按域名注入配置里的 cookie，取渲染后的 `document.body.innerText`。实测 CDP 通路正常（能拿到 DeepSeek 未登录页文本）。**注意**：需有效登录 cookie；若 cookie 来自 Firefox 容器或已过期，服务端可能仍判定未登录，需重新导出有效 cookie。边界：不破解验证码/付费墙/字体加密。配置 `web.text_browser` / `text_browser_min_chars` / `text_browser_wait` / `text_enable_iframe` / `text_enable_css`。
+
+**DeepSeek 对话**（两种情况）：
+- **分享对话** `/s/<id>`：调公共接口 `/api/v0/share/content?share_id=<id>`，**无需登录**，任何人都能下载（实测空配置拿到 7516 字）。
+- **私有对话** `/a/chat/s/<uuid>`：调 `/api/v0/chat/history_messages?chat_session_id=<uuid>`，需 Bearer token（DeepSeek 用 token 鉴权，非 cookie）。配置 `tokens.deepseek = JSON.parse(localStorage.userToken).value`（浏览器 Console 执行）。无 token 会明确提示 `need_login`。
+
+两种接口返回的 messages 结构统一渲染成 Markdown（含角色和代码块），GUI 双击查看/下载为 .txt。实测私有对话 8357 字完整导出（含 C++ 代码）。
+
+**支持 21 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
+- 视频 6：B站/YouTube/抖音/快手/TikTok/X
+- 网盘 4：百度/夸克/123云盘/Mega
+- 音乐 8：网易云/QQ音乐/酷狗/酷我/Spotify/Apple Music/YouTube Music/SoundCloud
+- 兜底 1：`ytdlp` —— 用 yt-dlp 的 `_VALID_URL` 正则匹配其余所有站点（Twitch / Vimeo / Instagram / Reddit / Dailymotion 等 1700+），最后加载不抢网盘/音乐链接。已排除 `GenericIE`（`.*` 会匹配一切），避免吃掉普通网页。
+- 兜底 2：`web` —— 非平台链接用 BeautifulSoup 通用爬取（878 行，模块化）：
+  - **10 类提取器**：`meta`(og/twitter/itemprop) · 媒体标签(video/audio/source/embed/object) · `<picture srcset>` · JSON-LD · 内联 JS(`__NEXT_DATA__`/`window.__*`/裸 URL) · `<a href>` · `<form>/<input>` · CSS `url()` · `data-*` 懒加载 · 站点定向规则
+  - **深度能力**：iframe 递归（限深 2）、分页抓取（限 5 页）、m3u8/m3u/mpd 播放列表解析（自动选最高清变体或展开分片）
+  - **智能处理**：URL 归一化去重（去 utm 等跟踪参数）、按媒体价值排序（视频>音频>文档>图片）、并发 HEAD 探测大小/类型、页面本身是直链直接返回
+  - **配置**：`web.enable_deep` / `enable_pagination` / `max_pages` / `enable_probe`
+  - 返回 `files` 列表批量下载。本地端到端测试：14 类来源全部命中。
+
+端到端实测下载通过：B站、网易云普通曲目、夸克。123云盘转存中转链路已打通，下载受账号流量包限制（凌晨 2-9 点免流量）。
+
+## 项目结构
+
+```
+medialink/
+├── pyproject.toml
+├── config.example.yaml
+├── medialink/
+│   ├── models.py              # ResolveResult / MusicMetadata / Lyric / ResolveError
+│   ├── base.py                # BaseResolver 接口 + URL 提取
+│   ├── registry.py            # 域名路由 + resolve_all
+│   ├── cli.py
+│   ├── downloader/http.py     # 流式下载 / aria2 加速
+│   ├── postprocess/
+│   │   ├── pipeline.py        # 三类后处理管线
+│   │   ├── ffmpeg.py          # 分片合并 / 转封装 / 转码
+│   │   └── id3.py             # mutagen 写标签
+│   └── resolvers/
+│       ├── video/             # yt-dlp 统一实现
+│       ├── cloud/             # 分享页请求分析
+│       └── music/             # 元数据 / 直链 / 歌词
+└── tests/test_smoke.py
+```
+
+## 核心接口
+
+```python
+class BaseResolver(ABC):
+    name: str
+    result_type: str            # video | cloud | music
+    domains: tuple[str, ...]
+
+    @classmethod
+    def match(cls, url: str) -> bool: ...
+
+    @abstractmethod
+    def resolve(self, url: str) -> ResolveResult: ...
+```
+
+`ResolveResult(type, filename, size, direct_url, headers, metadata, files, segments, container, extra)`。
+
+新增平台：继承 `BaseResolver`，加 `@register`，实现 `resolve()`，失败抛 `ResolveError(reason, message)`。原因枚举：`need_code / need_login / expired / unsupported / network / drm / unknown`。
+
+## 平台能力矩阵
+
+| 类别 | 平台 | 解析方式 | 直链条件 |
+|---|---|---|---|
+| 视频 | B站/YouTube/抖音/快手/TikTok/X | yt-dlp | 公开内容可解析；高清/会员需 `cookie_file` |
+| 网盘 | 百度 | 分享页 JS 参数 + `share/list` + `api/sharedownload` | 列表无需登录；dlink 需 Cookie；提取码写入 BDCLND |
+| 网盘 | 夸克 | 网页端 `share/sharepage/token` → `detail` → `file/share/download` | 列表免登录；直链需 Cookie；支持提取码/递归目录/大文件限制 |
+| 网盘 | 123云盘 | 网页端 `share/get` → `share/download/info`，支持提取码/递归目录 | 列表免登录；直链需 www.123pan.com 域 `token` Cookie |
+| 网盘 | Mega | 抓包分享页请求后填 `cloud.endpoints` | Cookie + 提取码 |
+| 音乐 | 网易云 | 公开 HTTP API 取元数据/LRC；`song/media/outer/url` 取 mp3 | VIP/eapi 流返回 `drm`，不解密 |
+| 音乐 | QQ音乐 | 公开 HTTP API 取元数据/LRC | vkey 签名需 Cookie + 浏览器捕获 |
+| 音乐 | 酷狗/酷我 | HTTP 元数据 | 签名 + Cookie |
+| 音乐 | Spotify/Apple Music | 仅元数据 | DRM，不支持直链 |
+| 音乐 | YouTube Music/SoundCloud | yt-dlp / 网页端 | 公开曲目可解析 |
+
+## 后处理
+
+- video：可选 ffmpeg 转码 h264。
+- cloud：直链落盘，`accelerate: aria2` 时走多连接（仅公开直链的常规并发，不绕过鉴权或限速策略）。
+- music：下载分片 → `ffmpeg concat` 合并 → `ffmpeg` 转封装 mp3/flac → `mutagen` 写 ID3（标题/歌手/专辑/封面/歌词）。
+
+## 合规边界
+
+- 不破解 DRM、不实现 weapi/eapi 加解密、不重算 QQ vkey 签名。加密流统一返回 `drm` 或 `need_login`，并给出「登录 Cookie + 浏览器自动化捕获公开接口请求」的实现路径。
+- 网盘接口字段以实际分享页请求为准，未抓包验证的端点不硬编码；配置入口保留在 `config.yaml`。
+- 仅用于个人合法获取内容，遵守各平台服务条款。

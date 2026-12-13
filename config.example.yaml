@@ -1,0 +1,46 @@
+# 复制为 config.yaml 后填写。Cookie 从浏览器登录后复制，不要提交到仓库。
+cookies:
+  baidu: ""
+  quark: ""
+  123pan: ""
+  mega: ""
+  netease: ""
+  qqmusic: ""
+  kugou: ""
+  kuwo: ""
+cookie_file: ""            # Netscape cookies.txt，供 yt-dlp 使用（B站/YouTube 高清）
+
+# 部分平台 token 在 localStorage 不在 Cookie。
+# 123pan: 登录后 F12 控制台执行 localStorage.getItem('authorToken')||localStorage.getItem('accessToken')
+tokens:
+  123pan: ""
+
+cloud:
+  extract_code: ""         # 全局默认提取码，单个链接可在命令行手工指定
+  auto_stage: true         # 123云盘流量不足时自动转存到自有网盘再下载
+  endpoints:               # 抓包分享页网络请求后填入，禁止编造
+    quark: ""
+    123pan: ""
+    mega: ""
+
+accelerate: "auto"         # auto(Range并发) | single(单连接) | aria2
+aria2_rpc: "http://127.0.0.1:6800/jsonrpc"
+aria2_secret: ""
+connections: 8             # 并发连接数（Range/aria2 通用）
+range_min_size: 1048576    # 小于该大小不分片
+music_format: "mp3"        # mp3 | flac
+video_transcode: false
+video_preset: "h264"
+
+web:                       # 通用网页爬取（非平台链接兜底）
+  enable_deep: true          # iframe 递归（限深 2）
+  enable_pagination: true    # 分页抓取
+  max_pages: 5               # 最多抓几页
+  enable_probe: true         # 并发 HEAD 探测文件大小
+  text_enable_iframe: true      # 文本模式：递归 iframe 文本
+  text_enable_css: true         # 文本模式：提取 CSS 伪元素注入文字
+  text_browser: true            # 静态文本过少时用无头浏览器渲染 SPA（需 Edge/Chrome）
+  text_browser_min_chars: 120   # 少于该字数触发浏览器渲染
+  text_browser_wait: 4          # 浏览器渲染等待秒数
+
+tokens:/n  deepseek: ""             # DeepSeek Bearer token：浏览器 Console 执行 JSON.parse(localStorage.userToken).value
