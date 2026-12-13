@@ -103,3 +103,6 @@ llm:                       # LLM 自然语言任务编排（CLI: ai <指令>；G
   base_url: "https://api.openai.com/v1"   # OpenAI 兼容端点
   api_key: ""
   model: "gpt-4o-mini"
+
+queue:                     # 下载队列
+  concurrency: 2             # 同时下载的任务数

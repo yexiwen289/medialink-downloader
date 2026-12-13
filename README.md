@@ -74,6 +74,8 @@ python -m medialink.cli_full resolve -f links.txt --json # 从文件批量读取
 - **GitHub 镜像测速**：并发实测各镜像 TTFB + 吞吐（含延迟计入有效速度），按速度降序选最快。`github.mirror_policy`: `fastest`(默认) / `fixed` / `custom` / `direct`，可设 `fixed_mirror` / `custom_mirrors`。测速明细存 `extra.mirror_speed`。本地三镜像测试：55ms 镜像排第一、505ms 排最后。
 - **多账号 + 加密备份**：`~/.medialink/accounts.json` 存多账号（平台/备注/主账号/cookie/token），主账号自动注入解析凭证（兼容旧 config.yaml）。GUI「账号管理」页增删改/设主账号；认证备份用 PBKDF2(20万次)+Fernet 加密导出/导入 `.bak`，密码错误拒绝、明文不落盘。
 
+**下载队列**：GUI「下载队列」页——多链接批量加入，`queue.concurrency` 并发调度，暂停/继续（全部或单个）、取消、实时进度。暂停闸门在 HTTP 分片写盘边界生效（256KB 粒度，非字节级即时中断）。状态机在 `queue.py`，纯 Python 可测试。
+
 **第三批功能（用户从 20 个候选中选）**：
 - **全局代理**：`proxy.http/https/socks5`，下载/GitHub 测速/维基/网页请求/git clone 统一走代理，本机回环自动绕过。`net.py` 集中管理。
 - **哈希校验**：`checksum.enabled/algorithm/expected`，下载后算 MD5/SHA1/SHA256，期望值来自配置/`.sha256` 旁文件/响应头；不匹配写 `.BAD` 文件并报错。

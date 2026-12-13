@@ -319,7 +319,7 @@ class MainWindow(QMainWindow):
 
         self.nav_btns = []
         for icon, text in [("▣", "解析 / 下载"), ("◈", "支持平台"), ("⚿", "凭证状态"),
-                           ("◷", "历史 / 收藏"), ("♙", "账号管理")]:
+                           ("◷", "历史 / 收藏"), ("♙", "账号管理"), ("⇊", "下载队列")]:
             b = QPushButton(f"  {icon}   {text}")
             b.setObjectName("nav")
             b.setCheckable(True)
@@ -361,6 +361,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._page_status())
         self.stack.addWidget(self._page_history())
         self.stack.addWidget(self._page_accounts())
+        self.stack.addWidget(self._page_queue())
         v.addWidget(self.stack, 1)
         return c
 
@@ -374,6 +375,7 @@ class MainWindow(QMainWindow):
             ("凭证状态", "各平台登录凭证的配置情况"),
             ("历史 / 收藏", "最近解析记录与收藏的链接"),
             ("账号管理", "多账号管理与加密认证备份"),
+            ("下载队列", "批量任务的并发下载与暂停/继续/取消"),
         ]
         self.page_title.setText(titles[i][0])
         self.page_sub.setText(titles[i][1])
@@ -651,6 +653,93 @@ class MainWindow(QMainWindow):
         v.addWidget(cf)
         self._refresh_history()
         return w
+
+    def _page_queue(self) -> QWidget:
+        from .queue import QueueManager
+        w = QWidget()
+        v = QVBoxLayout(w)
+        c, cv = self._card("下载队列")
+        cv.addWidget(QLabel("粘贴多个链接加入队列，可并发下载、暂停/继续、取消。并发数在 config.yaml queue.concurrency 配置。"))
+
+        self.queue_table = QTableWidget(0, 6)
+        self.queue_table.setHorizontalHeaderLabels(["ID", "状态", "进度", "文件名", "链接", "备注"])
+        self.queue_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
+        self.queue_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.queue_table.setSelectionBehavior(QTableWidget.SelectRows)
+        cv.addWidget(self.queue_table)
+
+        row = QHBoxLayout()
+        self.queue_input = QLineEdit(); self.queue_input.setPlaceholderText("粘贴链接后点加入，或用主输入框解析后批量加入")
+        b_add = QPushButton("加入队列"); b_add.setObjectName("primary"); b_add.clicked.connect(self._queue_add)
+        b_pause = QPushButton("暂停全部"); b_pause.setObjectName("secondary"); b_pause.clicked.connect(lambda: self._queue_pause(False))
+        b_resume = QPushButton("继续全部"); b_resume.setObjectName("secondary"); b_resume.clicked.connect(self._queue_resume_all)
+        b_p1 = QPushButton("暂停选中"); b_p1.setObjectName("ghost"); b_p1.clicked.connect(lambda: self._queue_pause(True))
+        b_cancel = QPushButton("取消选中"); b_cancel.setObjectName("ghost"); b_cancel.clicked.connect(self._queue_cancel)
+        row.addWidget(self.queue_input, 1); row.addWidget(b_add); row.addWidget(b_pause)
+        row.addWidget(b_resume); row.addWidget(b_p1); row.addWidget(b_cancel)
+        cv.addLayout(row)
+        v.addWidget(c)
+
+        # 队列管理器（延迟初始化，避免无谓线程）
+        self._qmgr = None
+        from PySide6.QtCore import QTimer
+        self._qtimer = QTimer(self)
+        self._qtimer.timeout.connect(self._refresh_queue)
+        self._qtimer.start(700)
+        return w
+
+    def _ensure_qmgr(self):
+        from .queue import QueueManager
+        if self._qmgr is None:
+            self._qmgr = QueueManager(self.cfg, self.outdir)
+        return self._qmgr
+
+    def _queue_add(self):
+        text = self.queue_input.text().strip()
+        if not text:
+            return
+        from .base import extract_urls
+        urls = extract_urls(text) or [text]
+        mgr = self._ensure_qmgr()
+        for u in urls:
+            mgr.add(u)
+        self.queue_input.clear()
+        self._refresh_queue()
+
+    def _queue_pause(self, selected: bool):
+        mgr = self._ensure_qmgr()
+        tid = ""
+        if selected:
+            rows = self.queue_table.selectionModel().selectedRows()
+            if rows:
+                tid = self.queue_table.item(rows[0].row(), 0).text()
+        mgr.pause(tid)
+        self._refresh_queue()
+
+    def _queue_resume_all(self):
+        self._ensure_qmgr().resume()
+        self._refresh_queue()
+
+    def _queue_cancel(self):
+        rows = self.queue_table.selectionModel().selectedRows()
+        if not rows:
+            return
+        tid = self.queue_table.item(rows[0].row(), 0).text()
+        self._ensure_qmgr().cancel(tid)
+        self._refresh_queue()
+
+    def _refresh_queue(self):
+        if not hasattr(self, "queue_table") or self._qmgr is None:
+            return
+        tasks = self._qmgr.list()
+        self.queue_table.setRowCount(0)
+        for t in tasks:
+            r = self.queue_table.rowCount()
+            self.queue_table.insertRow(r)
+            vals = [t["id"], t["status"], f"{t['pct']}%", t["filename"],
+                    t["url"], t.get("error", "")[:50]]
+            for c0, val in enumerate(vals):
+                self.queue_table.setItem(r, c0, QTableWidgetItem(str(val)))
 
     def _page_accounts(self) -> QWidget:
         from . import accounts

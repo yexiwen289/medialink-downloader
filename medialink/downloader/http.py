@@ -23,6 +23,19 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Sa
 
 # 全局进度钩子 set_progress_hook(cb)：cb(done_bytes, total_bytes)
 _progress_hook = None
+# 全局暂停闸门：暂停时下载线程阻塞在写盘前
+_pause_gate = None
+
+
+def set_pause_gate(gate):
+    """gate: 带 .wait() 的 threading.Event；set()=放行，clear()=暂停。"""
+    global _pause_gate
+    _pause_gate = gate
+
+
+def _check_gate():
+    if _pause_gate is not None:
+        _pause_gate.wait()
 
 
 def set_progress_hook(cb):
@@ -112,6 +125,7 @@ def download_http(url: str, dst: str, headers: dict[str, str] | None = None, coo
         with open(dst, mode) as f:
             for chunk in resp.iter_content(1 << 16):
                 if chunk:
+                    _check_gate()
                     f.write(chunk)
                     done += len(chunk)
                     if limiter:
@@ -192,6 +206,7 @@ def _fetch_range(
                     for chunk in r.iter_content(1 << 18):
                         if not chunk:
                             continue
+                        _check_gate()
                         f.write(chunk)
                         cur += len(chunk)
                         chunk_bytes += len(chunk)
