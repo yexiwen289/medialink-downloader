@@ -64,7 +64,13 @@ python -m medialink.cli_full resolve -f links.txt --json # 从文件批量读取
 
 **维基百科自然语言搜索**：直接输入查询词（如"量子纠缠"），无需链接——`wikipedia` 解析器自动把非 URL 输入当维基查询，搜索条目后产出**正文 txt + 完整 HTML + PDF + 条目图片**。配置 `wikipedia.auto_search`（默认 true）、`wikipedia.mirrors`（API base 列表，按顺序探测可达的）、`timeout`。直连被墙时需在 mirrors 里填可用镜像。本地模拟 API 端到端测试：四种文件全部落盘通过。
 
-**支持 23 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
+**追赶云析·第一批**：
+- **下载内核**：Range 分片并发（≤32）+ **断点续传**（.partN + meta）+ **全局限速**（`speed_limit` KB/s，令牌桶）+ **慢连接自动换线**（`slow_threshold`）；aria2 保留。
+- **P2P**：磁力 / ed2k / .torrent → 调本机 **Gopeed** API（默认 `127.0.0.1:9999`），提交任务即返回，`p2p.wait=true` 可阻塞等完成。实测真实磁力提交/删除稳定。
+- **补高频网盘**：UC / 迅雷 / 115 / 蓝奏云（蓝奏尽力解析分享页，其余配 `cloud.endpoints.<name>`）。
+- **GUI 增强**：深色/浅色主题切换（`ui.theme`）、解析历史 + 收藏（`~/.medialink/`）、剪贴板链接检测（`ui.clipboard_watch`）。
+
+**支持 28 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
 - 视频 6：B站/YouTube/抖音/快手/TikTok/X
 - 网盘 4：百度/夸克/123云盘/Mega
 - 音乐 8：网易云/QQ音乐/酷狗/酷我/Spotify/Apple Music/YouTube Music/SoundCloud

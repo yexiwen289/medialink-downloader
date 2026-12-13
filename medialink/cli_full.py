@@ -73,7 +73,7 @@ def cmd_platforms(args) -> int:
     for cls in _REGISTRY:
         grouped[getattr(cls, "result_type", "other")].append((cls.name, getattr(cls, "domains", ())))
 
-    labels = {"video": "视频", "cloud": "网盘", "music": "音乐", "web": "通用爬取", "vcs": "代码仓库", "wiki": "百科"}
+    labels = {"video": "视频", "cloud": "网盘", "music": "音乐", "web": "通用爬取", "vcs": "代码仓库", "wiki": "百科", "p2p": "P2P"}
     try:
         from yt_dlp.extractor import gen_extractor_classes
         ytdlp_sites = len([c for c in gen_extractor_classes() if getattr(c, "_VALID_URL", None)])
@@ -94,7 +94,7 @@ def cmd_platforms(args) -> int:
         return 0
 
     print(f"medialink 内置 {len(_REGISTRY)} 个平台 + yt-dlp 兜底（{ytdlp_sites}+ 站点）：\n")
-    for t in ("video", "cloud", "music", "web", "vcs", "wiki"):
+    for t in ("video", "cloud", "music", "web", "vcs", "wiki", "p2p"):
         items = grouped.get(t, [])
         if not items:
             continue

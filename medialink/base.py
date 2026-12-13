@@ -46,7 +46,7 @@ class BaseResolver(ABC):
 
 # 分享文案中提取 URL：兼容中文文案、包裹符号、短链
 URL_RE = re.compile(
-    r"(?:https?://|www\.)[^\s<>\"'（）【】《》，,。；;、]+|"
+    r"(?:magnet:\?|ed2k://|https?://|www\.)[^\s<>\"'（）【】《》，,。；;、]+|"
     r"(?:bilibili|youtu\.be|youtube|douyin|kuaishou|tiktok|netease|qq\.com)\S+",
     re.I,
 )

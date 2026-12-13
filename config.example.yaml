@@ -59,3 +59,23 @@ wikipedia:                 # 维基百科（自然语言查询）
     - https://zh.wikipedia.org
     - https://en.wikipedia.org
   timeout: 15
+
+p2p:                       # P2P 下载（磁力/ed2k/种子，交给本机 Gopeed）
+  port: 9999                 # Gopeed API 端口
+  download_dir: ""           # 空=用 Gopeed 默认下载目录
+  wait: false                # false=提交即返回；true=阻塞等下载完成
+  timeout: 3600              # wait=true 时的等待秒数
+
+speed_limit: 0              # 全局限速 KB/s（0=不限速）
+slow_threshold: 0           # 慢连接阈值 B/s（0=关闭自动换线）
+
+# cloud.endpoints 下按需填抓包接口（UC/迅雷/115/蓝奏云）：
+#   endpoints:
+#     uc: "https://.../api/list"
+#     xunlei: "https://.../api/list"
+#     115: "https://.../api/list"
+#     lanzou: "https://.../api/list"
+
+ui:                        # GUI 体验
+  theme: light              # light | dark
+  clipboard_watch: false    # true=自动检测剪贴板里的新分享链接

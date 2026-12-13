@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -123,6 +124,40 @@ QTabBar::tab:selected { color: #4F5BD5; border-bottom-color: #4F5BD5; }
 QTabBar::tab:hover { color: #4F5BD5; }
 """
 
+# 深色模式：覆盖内容区/卡片/表格/输入/按钮配色，侧边栏沿用
+DARK_OVERRIDE = """
+QMainWindow { background: #141828; }
+QWidget#content { background: #141828; }
+QLabel#pageTitle { color: #EDF0FF; }
+QLabel#pageSub { color: #8E97BE; }
+QLabel#cardTitle { color: #D8DEF5; }
+QLabel#hint { color: #6F789E; }
+QLabel#fieldLabel { color: #A8B1D0; }
+QLabel#pathLabel { color: #C3CBEA; background: #1E2440; border: 1px solid #333B5E; }
+QLabel#status { color: #AAB4FF; background: #252C50; }
+QLabel#statNum { color: #8C97FF; }
+QLabel#statLabel { color: #7A84A8; }
+QFrame#card { background: #1C2138; border: 1px solid #2F3757; }
+QPushButton#primary { background: #5B67E0; }
+QPushButton#secondary { background: #1C2138; color: #AAB4FF; border: 1px solid #3A446F; }
+QPushButton#ghost { background: #252C48; color: #B0B9DA; }
+QTextEdit#input, QLineEdit#search { background: #171C30; color: #E2E7FA; border: 1px solid #333B5E; }
+QTextEdit#input:focus, QLineEdit#search:focus { background: #1C2238; border-color: #6B76E8; }
+QCheckBox#chk { color: #A8B1D0; }
+QProgressBar { background: #252C48; }
+QTableWidget { background: #1C2138; alternate-background-color: #20263E; color: #D8DEF5;
+    border: 1px solid #2F3757; gridline-color: #2A3150;
+    selection-background-color: #333C6B; selection-color: #FFFFFF; }
+QHeaderView::section { background: #242B45; color: #9AA4C8; border-bottom: 1px solid #323A5C; }
+QTableWidget::item:selected { background: #333C6B; }
+QTabBar::tab { color: #8A93B0; }
+QTabBar::tab:selected { color: #AAB4FF; border-bottom-color: #6B76E8; }
+"""
+
+
+def build_style(theme: str) -> str:
+    return STYLE + (DARK_OVERRIDE if theme == "dark" else "")
+
 
 def _badge(text: str, ok: bool) -> QTableWidgetItem:
     item = QTableWidgetItem(text)
@@ -212,6 +247,20 @@ class WorkerThread(QThread):
 
 # ============================ 主窗口 ============================
 class MainWindow(QMainWindow):
+    @staticmethod
+    def _load_json(path: Path, default):
+        try:
+            return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+        except Exception:
+            return default
+
+    @staticmethod
+    def _save_json(path: Path, data):
+        try:
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("medialink · 聚合解析下载")
@@ -221,6 +270,14 @@ class MainWindow(QMainWindow):
         self.cfg = load_cfg(self.cfg_path)
         self.outdir = str(Path.cwd() / "downloads")
         self._thread = None
+        # 本地状态：历史/收藏（不放 config.yaml，避免混凭证）
+        self.state_dir = Path.home() / ".medialink"
+        self.state_dir.mkdir(exist_ok=True)
+        self.history_path = self.state_dir / "history.json"
+        self.fav_path = self.state_dir / "favorites.json"
+        self.history = self._load_json(self.history_path, [])
+        self.favorites = self._load_json(self.fav_path, [])
+        self.theme = self.cfg.get("ui", {}).get("theme", "light")
 
         root = QWidget()
         root.setObjectName("content")
@@ -230,8 +287,9 @@ class MainWindow(QMainWindow):
         lay.setSpacing(0)
         lay.addWidget(self._sidebar())
         lay.addWidget(self._content(), 1)
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(build_style(self.theme))
         self._refresh_status()  # 须在 _content 建好 status_table 之后
+        self._init_clipboard_watch()
 
     # ---------- 侧边栏 ----------
     def _sidebar(self) -> QWidget:
@@ -257,7 +315,7 @@ class MainWindow(QMainWindow):
         v.addSpacing(30)
 
         self.nav_btns = []
-        for icon, text in [("▣", "解析 / 下载"), ("◈", "支持平台"), ("⚿", "凭证状态")]:
+        for icon, text in [("▣", "解析 / 下载"), ("◈", "支持平台"), ("⚿", "凭证状态"), ("◷", "历史 / 收藏")]:
             b = QPushButton(f"  {icon}   {text}")
             b.setObjectName("nav")
             b.setCheckable(True)
@@ -267,6 +325,12 @@ class MainWindow(QMainWindow):
         self.nav_btns[0].setChecked(True)
 
         v.addStretch(1)
+        # 主题切换
+        theme_text = "☾ 深色模式" if self.theme == "light" else "☀ 浅色模式"
+        self.b_theme = QPushButton("  " + theme_text)
+        self.b_theme.setObjectName("nav")
+        self.b_theme.clicked.connect(self._toggle_theme)
+        v.addWidget(self.b_theme)
         foot = QLabel("v1.0  ·  PySide6")
         foot.setObjectName("sideFoot")
         v.addWidget(foot)
@@ -291,6 +355,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._page_main())
         self.stack.addWidget(self._page_platforms())
         self.stack.addWidget(self._page_status())
+        self.stack.addWidget(self._page_history())
         v.addWidget(self.stack, 1)
         return c
 
@@ -434,9 +499,9 @@ class MainWindow(QMainWindow):
         card1, c1 = self._card("内置解析器")
         builtin = QTableWidget(len(_REGISTRY), 3)
         builtin.setHorizontalHeaderLabels(["类型", "平台", "域名"])
-        labels = {"video": "视频", "cloud": "网盘", "music": "音乐", "web": "通用爬取", "vcs": "代码仓库", "wiki": "百科"}
+        labels = {"video": "视频", "cloud": "网盘", "music": "音乐", "web": "通用爬取", "vcs": "代码仓库", "wiki": "百科", "p2p": "P2P"}
         r = 0
-        for typ in ("video", "cloud", "music", "web", "vcs", "wiki"):
+        for typ in ("video", "cloud", "music", "web", "vcs", "wiki", "p2p"):
             for cls in _REGISTRY:
                 if getattr(cls, "result_type", "") != typ:
                     continue
@@ -530,6 +595,120 @@ class MainWindow(QMainWindow):
         t.resizeRowsToContents()
 
     # ---------- 事件 ----------
+    # ---------- 主题 / 历史 / 收藏 / 剪贴板 ----------
+    def _toggle_theme(self):
+        self.theme = "dark" if self.theme == "light" else "light"
+        self.setStyleSheet(build_style(self.theme))
+        self.b_theme.setText("  " + ("☾ 深色模式" if self.theme == "light" else "☀ 浅色模式"))
+        cfg = dict(self.cfg)
+        cfg.setdefault("ui", {})["theme"] = self.theme
+        Path(self.cfg_path).write_text(
+            yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        self.cfg = cfg
+
+    def _page_history(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        c, cv = self._card("解析历史")
+        cv.addWidget(QLabel("最近解析成功的链接（本地保存，可收藏）"))
+        self.history_table = QTableWidget(0, 4)
+        self.history_table.setHorizontalHeaderLabels(["时间", "平台", "名称", "链接"])
+        self.history_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.history_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.history_table.setSelectionBehavior(QTableWidget.SelectRows)
+        cv.addWidget(self.history_table)
+        row = QHBoxLayout()
+        b_fav = QPushButton("收藏选中"); b_fav.setObjectName("secondary"); b_fav.clicked.connect(self._fav_selected)
+        b_open = QPushButton("填入输入框"); b_open.setObjectName("ghost"); b_open.clicked.connect(self._history_to_input)
+        b_clear = QPushButton("清空历史"); b_clear.setObjectName("ghost"); b_clear.clicked.connect(self._clear_history)
+        row.addWidget(b_fav); row.addWidget(b_open); row.addStretch(1); row.addWidget(b_clear)
+        cv.addLayout(row)
+        v.addWidget(c)
+
+        cf, vf = self._card("收藏")
+        self.fav_table = QTableWidget(0, 3)
+        self.fav_table.setHorizontalHeaderLabels(["名称", "平台", "链接"])
+        self.fav_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.fav_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        vf.addWidget(self.fav_table)
+        v.addWidget(cf)
+        self._refresh_history()
+        return w
+
+    def _refresh_history(self):
+        for table, data in ((self.history_table, self.history), (self.fav_table, self.favorites)):
+            if table is None:
+                continue
+            table.setRowCount(0)
+            for item in data:
+                r = table.rowCount()
+                table.insertRow(r)
+                vals = [item.get("time", ""), item.get("type", ""), item.get("filename", ""), item.get("url", "")]
+                if table is self.fav_table:
+                    vals = [item.get("filename", ""), item.get("type", ""), item.get("url", "")]
+                for c, val in enumerate(vals):
+                    table.setItem(r, c, QTableWidgetItem(str(val)))
+
+    def _record_history(self, url: str, result):
+        if not hasattr(result, "extra"):
+            return
+        entry = {"time": __import__("datetime").datetime.now().strftime("%m-%d %H:%M"),
+                 "url": url, "type": getattr(result, "type", ""),
+                 "filename": getattr(result, "filename", "")}
+        self.history = [x for x in self.history if x.get("url") != url]
+        self.history.insert(0, entry)
+        self.history = self.history[:200]
+        self._save_json(self.history_path, self.history)
+        self._refresh_history()
+
+    def _fav_selected(self):
+        rows = self.history_table.selectionModel().selectedRows()
+        if not rows:
+            QMessageBox.information(self, "提示", "请先选中一行历史记录")
+            return
+        item = dict(self.history[rows[0].row()])
+        if not any(x.get("url") == item.get("url") for x in self.favorites):
+            self.favorites.insert(0, item)
+            self._save_json(self.fav_path, self.favorites)
+            self._refresh_history()
+
+    def _history_to_input(self):
+        rows = self.history_table.selectionModel().selectedRows() or self.fav_table.selectionModel().selectedRows()
+        if not rows:
+            return
+        table = self.history_table if rows[0].model() is self.history_table.model() else self.fav_table
+        data = self.history if table is self.history_table else self.favorites
+        url = data[rows[0].row()].get("url", "")
+        self.input.setPlainText(url)
+        self._switch(0)
+
+    def _clear_history(self):
+        if QMessageBox.question(self, "确认", "清空所有解析历史？（收藏保留）") == QMessageBox.Yes:
+            self.history = []
+            self._save_json(self.history_path, self.history)
+            self._refresh_history()
+
+    def _init_clipboard_watch(self):
+        if not self.cfg.get("ui", {}).get("clipboard_watch", False):
+            return
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        self._clipboard = QApplication.clipboard()
+        self._last_clip = self._clipboard.text()
+        self._clip_timer = QTimer(self)
+        self._clip_timer.timeout.connect(self._check_clipboard)
+        self._clip_timer.start(1500)  # 1.5 秒扫描一次
+
+    def _check_clipboard(self):
+        from .base import extract_urls
+        text = self._clipboard.text().strip()
+        if text == self._last_clip:
+            return
+        self._last_clip = text
+        urls = extract_urls(text)
+        if urls and any(u not in self.input.toPlainText() for u in urls):
+            self.status.setText(f"剪贴板发现链接：{urls[0][:40]}")
+
     # ---------- 首次启动：浏览器 cookie 授权导入 ----------
     def _check_first_run(self):
         """首次启动询问是否导入本机浏览器 cookie（用户显式允许才执行）。"""
@@ -658,6 +837,8 @@ class MainWindow(QMainWindow):
                 self.table.setItem(r, c, _badge(val, ok) if c == 0 else QTableWidgetItem(str(val)))
             # 保存结果对象供双击查看页面文本
             self.table.item(r, 0).setData(Qt.UserRole, result)
+            if not isinstance(result, ResolveError):
+                self._record_history(url, result)
         self.status.setText(f"解析完成 · {len(items)} 条")
 
     def _show_page_text(self, index):

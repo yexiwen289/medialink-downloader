@@ -29,6 +29,10 @@ def process(result: ResolveResult, outdir: str, cfg: dict | None = None) -> list
     if extra_data.get("crawler") == "wikipedia":
         return _save_wiki(extra_data, result, outdir, cfg)
 
+    # P2P：交给本机 Gopeed
+    if extra_data.get("kind") == "p2p":
+        return _gopeed_submit(extra_data["p2p"], outdir)
+
     saved = _process_core(result, outdir, cfg)
     extra = (result.extra or {}).get("extra_files") or []
     if not extra:
@@ -46,6 +50,35 @@ def process(result: ResolveResult, outdir: str, cfg: dict | None = None) -> list
         except Exception:
             continue  # 补充文件失败不影响主资源
     return saved
+
+
+def _gopeed_submit(p2p: dict, outdir: str) -> list[str]:
+    """把 P2P 链接提交给本机 Gopeed，返回任务信息文件。"""
+    from ..downloader import gopeed
+
+    port = int(p2p.get("api_port", 9999))
+    if not gopeed.is_running(port):
+        raise RuntimeError("Gopeed 未运行或 API 未开启（127.0.0.1:%d）" % port)
+
+    task_id = gopeed.add_task(
+        p2p["url"], path=p2p.get("download_dir") or "", port=port,
+    )
+    if p2p.get("wait"):
+        final = gopeed.wait_done(task_id, timeout=int(p2p.get("timeout", 3600)), port=port)
+        status = str(final.get("status", ""))
+    else:
+        status = "submitted"
+
+    from pathlib import Path
+    from datetime import datetime
+    Path(outdir).mkdir(parents=True, exist_ok=True)
+    info = Path(outdir) / f"gopeed_{task_id}.txt"
+    info.write_text(
+        f"task_id: {task_id}\nurl: {p2p['url']}\nstatus: {status}\n"
+        f"api: http://127.0.0.1:{port}/api/v1/tasks\ncreated: {datetime.now()}\n",
+        encoding="utf-8",
+    )
+    return [str(info)]
 
 
 def _save_wiki(extra: dict, result, outdir: str, cfg: dict | None = None) -> list[str]:
