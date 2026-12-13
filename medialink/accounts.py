@@ -102,6 +102,48 @@ def get_credential(platform: str, path: Path = DEFAULT_PATH) -> dict:
     return {"cookie": primary.get("cookie", ""), "token": primary.get("token", "")}
 
 
+def merged_accounts(config: dict, path: Path = DEFAULT_PATH) -> list[dict]:
+    """合并视图：accounts.json 账号 + config.yaml 里的凭证。
+
+    config 来源的账号带 source='config' 和虚拟 id='cfg:<platform>'，
+    平台若两边都有，以 accounts.json 为主（避免重复）。
+    """
+    accs = [dict(a, source="file") for a in _load(path)]
+    have = {a.get("platform") for a in accs}
+    cfg_cookies = (config or {}).get("cookies", {}) or {}
+    cfg_tokens = (config or {}).get("tokens", {}) or {}
+    for plat in dict.fromkeys(list(cfg_cookies) + list(cfg_tokens)):
+        if plat == "cookie_file" or plat in have:
+            continue
+        cookie, token = cfg_cookies.get(plat, ""), cfg_tokens.get(plat, "")
+        if not (cookie or token):
+            continue
+        accs.append({
+            "id": f"cfg:{plat}", "platform": plat, "alias": "配置凭证",
+            "cookie": cookie, "token": token, "is_primary": True,
+            "note": "来自 config.yaml（编辑/设主会自动迁入账号库）",
+            "source": "config",
+        })
+    return accs
+
+
+def remove_config_credential(platform: str, config: dict, cfg_path: Path) -> bool:
+    """从 config.yaml 移除某平台的 cookie/token（用于删除配置来源账号）。"""
+    import yaml
+    p = Path(cfg_path)
+    if not p.exists():
+        return False
+    cfg = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    changed = False
+    for section in ("cookies", "tokens"):
+        if platform in (cfg.get(section) or {}):
+            del cfg[section][platform]
+            changed = True
+    if changed:
+        p.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return changed
+
+
 def all_credentials(path: Path = DEFAULT_PATH) -> tuple[dict, dict]:
     """汇总每个平台的主账号凭证 → (cookies_dict, tokens_dict)，用于注入 config。"""
     cookies, tokens = {}, {}

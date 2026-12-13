@@ -657,7 +657,7 @@ class MainWindow(QMainWindow):
         cv.addWidget(QLabel("每个平台可存多个账号，主账号优先用于解析。凭证加密存本地 ~/.medialink/accounts.json"))
 
         self.acc_table = QTableWidget(0, 6)
-        self.acc_table.setHorizontalHeaderLabels(["平台", "备注", "主账号", "凭证", "ID", "说明"])
+        self.acc_table.setHorizontalHeaderLabels(["平台", "备注", "主账号", "凭证", "来源", "说明"])
         self.acc_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.acc_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.acc_table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -687,24 +687,33 @@ class MainWindow(QMainWindow):
         from . import accounts
         if not hasattr(self, "acc_table"):
             return
-        accs = accounts.list_accounts()
+        accs = accounts.merged_accounts(self.cfg)
+        self._acc_rows = accs  # 供选中时取回完整信息
         self.acc_table.setRowCount(0)
         for a in accs:
             r = self.acc_table.rowCount()
             self.acc_table.insertRow(r)
-            cred = "cookie" if a.get("cookie") else ("token" if a.get("token") else "-")
+            cred = []
+            if a.get("cookie"):
+                cred.append("cookie")
+            if a.get("token"):
+                cred.append("token")
+            cred = "+".join(cred) or "-"
             primary = "★" if a.get("is_primary") else "-"
-            vals = [a.get("platform", ""), a.get("alias", ""), primary, cred, a.get("id", ""), a.get("note", "")]
+            src = "config" if a.get("source") == "config" else "账号库"
+            vals = [a.get("platform", ""), a.get("alias", ""), primary, cred,
+                    src, a.get("note", "")]
             for c0, val in enumerate(vals):
                 self.acc_table.setItem(r, c0, QTableWidgetItem(str(val)))
 
     def _acc_selected(self):
-        from . import accounts
         rows = self.acc_table.selectionModel().selectedRows()
         if not rows:
             QMessageBox.information(self, "提示", "请先选中一个账号")
             return None
-        return accounts.list_accounts()[rows[0].row()].get("id")
+        rows_data = getattr(self, "_acc_rows", [])
+        idx = rows[0].row()
+        return rows_data[idx] if idx < len(rows_data) else None
 
     def _acc_add(self):
         from . import accounts
@@ -728,10 +737,9 @@ class MainWindow(QMainWindow):
 
     def _acc_edit(self):
         from . import accounts
-        acc_id = self._acc_selected()
-        if not acc_id:
+        acc = self._acc_selected()
+        if not acc:
             return
-        acc = next(a for a in accounts.list_accounts() if a.get("id") == acc_id)
         from PySide6.QtWidgets import QDialog, QFormLayout, QLineEdit
         dlg = QDialog(self); dlg.setWindowTitle("编辑账号"); dlg.resize(420, 300)
         form = QFormLayout(dlg)
@@ -742,26 +750,49 @@ class MainWindow(QMainWindow):
         ok = QPushButton("保存"); ok.setObjectName("primary"); cancel = QPushButton("取消"); cancel.setObjectName("ghost")
         ok.clicked.connect(dlg.accept); cancel.clicked.connect(dlg.reject)
         row.addStretch(1); row.addWidget(cancel); row.addWidget(ok); form.addRow(row)
-        if dlg.exec() == QDialog.Accepted:
-            accounts.update_account(acc_id, alias=alias.text().strip(), cookie=cookie.text().strip(),
-                                    token=token.text().strip(), note=note.text().strip())
-            self._refresh_accounts()
+        if dlg.exec() != QDialog.Accepted:
+            return
+        fields = dict(alias=alias.text().strip(), cookie=cookie.text().strip(),
+                      token=token.text().strip(), note=note.text().strip())
+        if acc.get("source") == "config":
+            # 从 config 迁入账号库后再编辑
+            accounts.add_account(acc["platform"], fields["cookie"], fields["token"],
+                                 fields["alias"], True, fields["note"])
+            accounts.remove_config_credential(acc["platform"], self.cfg, Path(self.cfg_path))
+            self.cfg = __import__("yaml").safe_load(Path(self.cfg_path).read_text(encoding="utf-8"))
+        else:
+            accounts.update_account(acc["id"], **fields)
+        self._refresh_accounts()
+        self._refresh_status()
 
     def _acc_primary(self):
         from . import accounts
-        acc_id = self._acc_selected()
-        if acc_id:
-            accounts.set_primary(acc_id)
-            self._refresh_accounts()
-            self._refresh_status()
+        acc = self._acc_selected()
+        if not acc:
+            return
+        if acc.get("source") == "config":
+            # 迁入账号库并设主，然后清掉 config 里的凭证避免双份
+            accounts.add_account(acc["platform"], acc.get("cookie", ""), acc.get("token", ""),
+                                 acc.get("alias", ""), True, acc.get("note", ""))
+            accounts.remove_config_credential(acc["platform"], self.cfg, Path(self.cfg_path))
+            self.cfg = __import__("yaml").safe_load(Path(self.cfg_path).read_text(encoding="utf-8"))
+        else:
+            accounts.set_primary(acc["id"])
+        self._refresh_accounts()
+        self._refresh_status()
 
     def _acc_del(self):
         from . import accounts
-        acc_id = self._acc_selected()
-        if acc_id and QMessageBox.question(self, "确认", "删除该账号？") == QMessageBox.Yes:
-            accounts.remove_account(acc_id)
-            self._refresh_accounts()
-            self._refresh_status()
+        acc = self._acc_selected()
+        if not acc or QMessageBox.question(self, "确认", "删除该账号？") != QMessageBox.Yes:
+            return
+        if acc.get("source") == "config":
+            accounts.remove_config_credential(acc["platform"], self.cfg, Path(self.cfg_path))
+            self.cfg = __import__("yaml").safe_load(Path(self.cfg_path).read_text(encoding="utf-8"))
+        else:
+            accounts.remove_account(acc["id"])
+        self._refresh_accounts()
+        self._refresh_status()
 
     def _acc_export(self):
         from . import accounts
