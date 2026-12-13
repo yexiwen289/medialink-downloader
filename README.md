@@ -57,7 +57,12 @@ python -m medialink.cli_full resolve -f links.txt --json # 从文件批量读取
 
 两种接口返回的 messages 结构统一渲染成 Markdown（含角色和代码块），GUI 双击查看/下载为 .txt。实测私有对话 8357 字完整导出（含 C++ 代码）。
 
-**支持 21 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
+**GitHub 镜像与克隆**：`github` 解析器（独立「代码仓库」分类）
+- **文件下载**：Release 资产、源码归档（`/archive/`）、Raw 文件（`raw.githubusercontent.com`、`/raw/`）自动套镜像加速。配置 `github.mirrors`（`ghproxy.net`/`gh-proxy.com`/`ghfast.top`），resolve 时 HEAD 探测第一个可用；`github.direct: true` 可直连。
+- **仓库克隆**：仓库主页 / `.git` / Gist → `git clone --depth 1`，原始 URL 优先，失败依次试镜像；已存在的目录自动 `git pull --ff-only`。配置 `github.clone_timeout`。
+- 实测：Raw 文件 9760 字节下载成功；仓库浅克隆成功（含 .git，HEAD 正确）。
+
+**支持 22 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
 - 视频 6：B站/YouTube/抖音/快手/TikTok/X
 - 网盘 4：百度/夸克/123云盘/Mega
 - 音乐 8：网易云/QQ音乐/酷狗/酷我/Spotify/Apple Music/YouTube Music/SoundCloud

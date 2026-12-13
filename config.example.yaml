@@ -44,3 +44,11 @@ web:                       # 通用网页爬取（非平台链接兜底）
   text_browser_wait: 4          # 浏览器渲染等待秒数
 
 tokens:/n  deepseek: ""             # DeepSeek Bearer token：浏览器 Console 执行 JSON.parse(localStorage.userToken).value
+
+github:                    # GitHub 镜像与克隆
+  mirrors:                   # 镜像前缀，按顺序探测第一个可用
+    - https://ghproxy.net/
+    - https://gh-proxy.com/
+    - https://ghfast.top/
+  direct: false              # true=不用镜像，直连 GitHub
+  clone_timeout: 300         # git clone 超时秒数

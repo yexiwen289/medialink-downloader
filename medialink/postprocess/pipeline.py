@@ -21,6 +21,10 @@ def process(result: ResolveResult, outdir: str, cfg: dict | None = None) -> list
         dst.write_text(dtext, encoding="utf-8")
         return [str(dst)]
 
+    # GitHub 仓库克隆：依次尝试原始 URL + 镜像
+    if extra_data.get("kind") == "clone":
+        return _git_clone(extra_data, outdir, cfg)
+
     saved = _process_core(result, outdir, cfg)
     extra = (result.extra or {}).get("extra_files") or []
     if not extra:
@@ -40,6 +44,37 @@ def process(result: ResolveResult, outdir: str, cfg: dict | None = None) -> list
     return saved
 
 
+def _git_clone(extra: dict, outdir: str, cfg: dict | None = None) -> list[str]:
+    """git clone 仓库：原始 URL 优先，失败依次试镜像。"""
+    import subprocess
+    from pathlib import Path
+
+    cfg = cfg or {}
+    name = extra.get("repo_name") or "repo"
+    dest = Path(outdir) / name
+    if dest.exists():
+        # 已存在：尝试 pull 更新
+        try:
+            subprocess.run(["git", "-C", str(dest), "pull", "--ff-only"],
+                           check=True, capture_output=True, timeout=120)
+            return [str(dest)]
+        except Exception:
+            dest = Path(outdir) / f"{name}_{int(__import__('time').time())}"
+
+    urls = [extra.get("clone_url", "")] + list(extra.get("clone_mirrors") or [])
+    timeout = int(cfg.get("github", {}).get("clone_timeout", 300))
+    for u in urls:
+        if not u:
+            continue
+        try:
+            subprocess.run(["git", "clone", "--depth", "1", u, str(dest)],
+                           check=True, capture_output=True, timeout=timeout)
+            return [str(dest)]
+        except Exception:
+            continue
+    raise RuntimeError(f"git clone 失败（已尝试 {len(urls)} 个地址）")
+
+
 def _process_core(result: ResolveResult, outdir: str, cfg: dict | None = None) -> list[str]:
     cfg = cfg or {}
     Path(outdir).mkdir(parents=True, exist_ok=True)
@@ -56,7 +91,7 @@ def _process_core(result: ResolveResult, outdir: str, cfg: dict | None = None) -
             return [transcode_video(raw, out, cfg.get("video_preset", "h264"))]
         return [raw]
 
-    if result.type in ("cloud", "web"):
+    if result.type in ("cloud", "web", "vcs"):
         files = result.files or [
             type("F", (), {"filename": result.filename, "direct_url": result.direct_url, "headers": headers})()
         ]

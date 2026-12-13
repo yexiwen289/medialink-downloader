@@ -434,9 +434,9 @@ class MainWindow(QMainWindow):
         card1, c1 = self._card("内置解析器")
         builtin = QTableWidget(len(_REGISTRY), 3)
         builtin.setHorizontalHeaderLabels(["类型", "平台", "域名"])
-        labels = {"video": "视频", "cloud": "网盘", "music": "音乐", "web": "通用爬取"}
+        labels = {"video": "视频", "cloud": "网盘", "music": "音乐", "web": "通用爬取", "vcs": "代码仓库"}
         r = 0
-        for typ in ("video", "cloud", "music", "web"):
+        for typ in ("video", "cloud", "music", "web", "vcs"):
             for cls in _REGISTRY:
                 if getattr(cls, "result_type", "") != typ:
                     continue
