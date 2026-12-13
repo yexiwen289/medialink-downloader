@@ -106,3 +106,6 @@ llm:                       # LLM 自然语言任务编排（CLI: ai <指令>；G
 
 queue:                     # 下载队列
   concurrency: 2             # 同时下载的任务数
+
+pixiv:                     # Pixiv（直连被墙需开 proxy）
+  api_base: "https://api.pixiv.icu/illust"   # 公开 API，可换自建镜像

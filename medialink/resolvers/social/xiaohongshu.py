@@ -42,6 +42,10 @@ class Xiaohongshu(BaseResolver):
     def _session(self) -> requests.Session:
         s = requests.Session()
         s.headers.update({"User-Agent": UA})
+        # 登录态：有 cookie 时页面会返回完整图集/无水印视频
+        cookie = (self.config.get("cookies", {}) or {}).get(self.name, "")
+        if cookie:
+            s.headers["Cookie"] = cookie
         try:
             from ...net import get_proxies
             p = get_proxies(self.config)
@@ -98,6 +102,10 @@ class Xiaohongshu(BaseResolver):
                 "kind": kind,
                 "title": title,
                 "count": len(files),
+                "author": (note.get("user") or {}).get("nickname", ""),
+                "desc": note.get("desc", "")[:500],
+                "likes": note.get("interactInfo", {}).get("likedCount", ""),
+                "logged_in": bool((self.config.get("cookies", {}) or {}).get(self.name)),
             },
         )
 
@@ -142,8 +150,19 @@ class Xiaohongshu(BaseResolver):
                 files.append(CloudFile(
                     filename=f"xhs_{i+1}.jpg", direct_url=url,
                     headers={"Referer": "https://www.xiaohongshu.com/"}))
+                # Live Photo 动图：同图集项可能带 video 字段
+                live = img.get("livePhoto") or {} if isinstance(img, dict) else {}
+                live_url = ""
+                if isinstance(live, dict):
+                    ls = ((live.get("media") or {}).get("stream") or {}).get("h264") or []
+                    if ls and isinstance(ls[0], dict):
+                        live_url = ls[0].get("masterUrl") or ""
+                if live_url:
+                    files.append(CloudFile(
+                        filename=f"xhs_{i+1}_live.mp4", direct_url=live_url,
+                        headers={"Referer": "https://www.xiaohongshu.com/"}))
         if files:
-            return files, "image"
+            return files, "live" if any("_live" in f.filename for f in files) else "image"
 
         # 视频
         video = note.get("video") or {}
