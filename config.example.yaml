@@ -51,6 +51,9 @@ github:                    # GitHub 镜像与克隆
     - https://gh-proxy.com/
     - https://ghfast.top/
   direct: false              # true=不用镜像，直连 GitHub
+  mirror_policy: fastest    # fastest | fixed | custom | direct
+  fixed_mirror: ""          # mirror_policy=fixed 时用
+  custom_mirrors: []         # mirror_policy=custom 时自定义前缀列表
   clone_timeout: 300         # git clone 超时秒数
 
 wikipedia:                 # 维基百科（自然语言查询）

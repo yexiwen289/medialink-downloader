@@ -70,6 +70,10 @@ python -m medialink.cli_full resolve -f links.txt --json # 从文件批量读取
 - **补高频网盘**：UC / 迅雷 / 115 / 蓝奏云（蓝奏尽力解析分享页，其余配 `cloud.endpoints.<name>`）。
 - **GUI 增强**：深色/浅色主题切换（`ui.theme`）、解析历史 + 收藏（`~/.medialink/`）、剪贴板链接检测（`ui.clipboard_watch`）。
 
+**追赶云析·第二批**：
+- **GitHub 镜像测速**：并发实测各镜像 TTFB + 吞吐（含延迟计入有效速度），按速度降序选最快。`github.mirror_policy`: `fastest`(默认) / `fixed` / `custom` / `direct`，可设 `fixed_mirror` / `custom_mirrors`。测速明细存 `extra.mirror_speed`。本地三镜像测试：55ms 镜像排第一、505ms 排最后。
+- **多账号 + 加密备份**：`~/.medialink/accounts.json` 存多账号（平台/备注/主账号/cookie/token），主账号自动注入解析凭证（兼容旧 config.yaml）。GUI「账号管理」页增删改/设主账号；认证备份用 PBKDF2(20万次)+Fernet 加密导出/导入 `.bak`，密码错误拒绝、明文不落盘。
+
 **支持 28 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
 - 视频 6：B站/YouTube/抖音/快手/TikTok/X
 - 网盘 4：百度/夸克/123云盘/Mega

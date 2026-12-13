@@ -132,6 +132,16 @@ def resolve_all(text: str, config: dict | None = None, enrich: bool = False,
     text_mode=True 提取页面全部可见文本到 extra['page_text']
     """
     config = config or {}
+    # 多账号：把各平台主账号凭证注入 config（不覆盖用户手工配置），解析器无需改动
+    try:
+        from . import accounts
+        acc_cookies, acc_tokens = accounts.all_credentials()
+        config = dict(config)
+        config["cookies"] = {**acc_cookies, **(config.get("cookies") or {})}
+        config["tokens"] = {**acc_tokens, **(config.get("tokens") or {})}
+    except Exception:
+        pass
+
     results = []
     urls = extract_urls(text)
 

@@ -4,6 +4,8 @@ cookies.txt
 **/Cookie..txt
 **/Cookie.txt
 *.cookies
+*.bak
+accounts.json
 .cookies_imported
 .tokens.yaml
 

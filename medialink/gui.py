@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QTextEdit, QPushButton, QLabel, QTableWidget, QTableWidgetItem,
     QFileDialog, QMessageBox, QStackedWidget, QProgressBar, QCheckBox,
-    QHeaderView, QLineEdit, QFrame, QSizePolicy, QDialog,
+    QHeaderView, QLineEdit, QFrame, QSizePolicy, QDialog, QInputDialog,
 )
 
 from .models import ResolveError
@@ -315,7 +315,8 @@ class MainWindow(QMainWindow):
         v.addSpacing(30)
 
         self.nav_btns = []
-        for icon, text in [("▣", "解析 / 下载"), ("◈", "支持平台"), ("⚿", "凭证状态"), ("◷", "历史 / 收藏")]:
+        for icon, text in [("▣", "解析 / 下载"), ("◈", "支持平台"), ("⚿", "凭证状态"),
+                           ("◷", "历史 / 收藏"), ("♙", "账号管理")]:
             b = QPushButton(f"  {icon}   {text}")
             b.setObjectName("nav")
             b.setCheckable(True)
@@ -356,6 +357,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._page_platforms())
         self.stack.addWidget(self._page_status())
         self.stack.addWidget(self._page_history())
+        self.stack.addWidget(self._page_accounts())
         v.addWidget(self.stack, 1)
         return c
 
@@ -367,6 +369,8 @@ class MainWindow(QMainWindow):
             ("解析 / 下载", "粘贴分享链接，解析直链或直接下载到本地"),
             ("支持平台", "内置解析器与 yt-dlp 全站支持列表"),
             ("凭证状态", "各平台登录凭证的配置情况"),
+            ("历史 / 收藏", "最近解析记录与收藏的链接"),
+            ("账号管理", "多账号管理与加密认证备份"),
         ]
         self.page_title.setText(titles[i][0])
         self.page_sub.setText(titles[i][1])
@@ -576,15 +580,25 @@ class MainWindow(QMainWindow):
         return w
 
     def _refresh_status(self):
+        from . import accounts
         cookies = self.cfg.get("cookies", {})
         tokens = self.cfg.get("tokens", {})
+        accs = accounts.list_accounts()
         rows = []
-        for name in ("quark", "123pan", "baidu", "netease", "qqmusic"):
-            c, t = bool(cookies.get(name)), bool(tokens.get(name))
-            if name == "123pan":
-                rows.append((name, "token" if t else ("cookie" if c else "-"), t or c))
-            else:
-                rows.append((name, "cookie" if c else "-", c))
+        # 已配置凭证的平台（config 旧方式 + 多账号）
+        names = list(dict.fromkeys(
+            list(cookies.keys()) + list(tokens.keys()) + [a.get("platform", "") for a in accs]
+        ))
+        names = [n for n in names if n]
+        for name in names:
+            n_acc = len([a for a in accs if a.get("platform") == name])
+            c = bool(cookies.get(name)) or any(a.get("cookie") for a in accs if a.get("platform") == name)
+            t = bool(tokens.get(name)) or any(a.get("token") for a in accs if a.get("platform") == name)
+            src = ("token" if t else "") + ("+cookie" if c else "")
+            src = src.lstrip("+") or "-"
+            if n_acc > 1:
+                src += f" ({n_acc} 账号)"
+            rows.append((name, src, c or t))
         rows.append(("cookie_file", "yt-dlp", bool(self.cfg.get("cookie_file"))))
         t = self.status_table
         t.setRowCount(len(rows))
@@ -634,6 +648,151 @@ class MainWindow(QMainWindow):
         v.addWidget(cf)
         self._refresh_history()
         return w
+
+    def _page_accounts(self) -> QWidget:
+        from . import accounts
+        w = QWidget()
+        v = QVBoxLayout(w)
+        c, cv = self._card("多账号管理")
+        cv.addWidget(QLabel("每个平台可存多个账号，主账号优先用于解析。凭证加密存本地 ~/.medialink/accounts.json"))
+
+        self.acc_table = QTableWidget(0, 6)
+        self.acc_table.setHorizontalHeaderLabels(["平台", "备注", "主账号", "凭证", "ID", "说明"])
+        self.acc_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.acc_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.acc_table.setSelectionBehavior(QTableWidget.SelectRows)
+        cv.addWidget(self.acc_table)
+
+        row = QHBoxLayout()
+        b_add = QPushButton("添加账号"); b_add.setObjectName("primary"); b_add.clicked.connect(self._acc_add)
+        b_edit = QPushButton("编辑"); b_edit.setObjectName("secondary"); b_edit.clicked.connect(self._acc_edit)
+        b_primary = QPushButton("设为主账号"); b_primary.setObjectName("secondary"); b_primary.clicked.connect(self._acc_primary)
+        b_del = QPushButton("删除"); b_del.setObjectName("ghost"); b_del.clicked.connect(self._acc_del)
+        row.addWidget(b_add); row.addWidget(b_edit); row.addWidget(b_primary); row.addWidget(b_del); row.addStretch(1)
+        cv.addLayout(row)
+        v.addWidget(c)
+
+        cb, cvb = self._card("认证备份（加密导出 / 导入）")
+        cvb.addWidget(QLabel("用密码加密全部账号，导出的 .bak 文件可安全换机恢复"))
+        brow = QHBoxLayout()
+        b_export = QPushButton("导出备份"); b_export.setObjectName("secondary"); b_export.clicked.connect(self._acc_export)
+        b_import = QPushButton("导入备份"); b_import.setObjectName("secondary"); b_import.clicked.connect(self._acc_import)
+        brow.addWidget(b_export); brow.addWidget(b_import); brow.addStretch(1)
+        cvb.addLayout(brow)
+        v.addWidget(cb)
+        self._refresh_accounts()
+        return w
+
+    def _refresh_accounts(self):
+        from . import accounts
+        if not hasattr(self, "acc_table"):
+            return
+        accs = accounts.list_accounts()
+        self.acc_table.setRowCount(0)
+        for a in accs:
+            r = self.acc_table.rowCount()
+            self.acc_table.insertRow(r)
+            cred = "cookie" if a.get("cookie") else ("token" if a.get("token") else "-")
+            primary = "★" if a.get("is_primary") else "-"
+            vals = [a.get("platform", ""), a.get("alias", ""), primary, cred, a.get("id", ""), a.get("note", "")]
+            for c0, val in enumerate(vals):
+                self.acc_table.setItem(r, c0, QTableWidgetItem(str(val)))
+
+    def _acc_selected(self):
+        from . import accounts
+        rows = self.acc_table.selectionModel().selectedRows()
+        if not rows:
+            QMessageBox.information(self, "提示", "请先选中一个账号")
+            return None
+        return accounts.list_accounts()[rows[0].row()].get("id")
+
+    def _acc_add(self):
+        from . import accounts
+        from PySide6.QtWidgets import QDialog, QFormLayout, QLineEdit
+        dlg = QDialog(self); dlg.setWindowTitle("添加账号"); dlg.resize(420, 300)
+        form = QFormLayout(dlg)
+        plat = QLineEdit(); alias = QLineEdit(); cookie = QLineEdit(); token = QLineEdit(); note = QLineEdit()
+        primary = QCheckBox("设为主账号")
+        form.addRow("平台:", plat); form.addRow("备注:", alias); form.addRow("Cookie:", cookie)
+        form.addRow("Token:", token); form.addRow("说明:", note); form.addRow("", primary)
+        row = QHBoxLayout()
+        ok = QPushButton("保存"); ok.setObjectName("primary"); cancel = QPushButton("取消"); cancel.setObjectName("ghost")
+        ok.clicked.connect(dlg.accept); cancel.clicked.connect(dlg.reject)
+        row.addStretch(1); row.addWidget(cancel); row.addWidget(ok); form.addRow(row)
+        if dlg.exec() != QDialog.Accepted or not plat.text().strip():
+            return
+        accounts.add_account(plat.text().strip(), cookie.text().strip(), token.text().strip(),
+                             alias.text().strip(), primary.isChecked(), note.text().strip())
+        self._refresh_accounts()
+        self._refresh_status()
+
+    def _acc_edit(self):
+        from . import accounts
+        acc_id = self._acc_selected()
+        if not acc_id:
+            return
+        acc = next(a for a in accounts.list_accounts() if a.get("id") == acc_id)
+        from PySide6.QtWidgets import QDialog, QFormLayout, QLineEdit
+        dlg = QDialog(self); dlg.setWindowTitle("编辑账号"); dlg.resize(420, 300)
+        form = QFormLayout(dlg)
+        alias = QLineEdit(acc.get("alias", "")); cookie = QLineEdit(acc.get("cookie", ""))
+        token = QLineEdit(acc.get("token", "")); note = QLineEdit(acc.get("note", ""))
+        form.addRow("备注:", alias); form.addRow("Cookie:", cookie); form.addRow("Token:", token); form.addRow("说明:", note)
+        row = QHBoxLayout()
+        ok = QPushButton("保存"); ok.setObjectName("primary"); cancel = QPushButton("取消"); cancel.setObjectName("ghost")
+        ok.clicked.connect(dlg.accept); cancel.clicked.connect(dlg.reject)
+        row.addStretch(1); row.addWidget(cancel); row.addWidget(ok); form.addRow(row)
+        if dlg.exec() == QDialog.Accepted:
+            accounts.update_account(acc_id, alias=alias.text().strip(), cookie=cookie.text().strip(),
+                                    token=token.text().strip(), note=note.text().strip())
+            self._refresh_accounts()
+
+    def _acc_primary(self):
+        from . import accounts
+        acc_id = self._acc_selected()
+        if acc_id:
+            accounts.set_primary(acc_id)
+            self._refresh_accounts()
+            self._refresh_status()
+
+    def _acc_del(self):
+        from . import accounts
+        acc_id = self._acc_selected()
+        if acc_id and QMessageBox.question(self, "确认", "删除该账号？") == QMessageBox.Yes:
+            accounts.remove_account(acc_id)
+            self._refresh_accounts()
+            self._refresh_status()
+
+    def _acc_export(self):
+        from . import accounts
+        from PySide6.QtWidgets import QInputDialog
+        pwd, ok = QInputDialog.getText(self, "设置备份密码", "输入密码加密备份（请牢记）：", QLineEdit.Password)
+        if not ok or not pwd:
+            return
+        p, _ = QFileDialog.getSaveFileName(self, "导出备份", str(Path.home() / "medialink-backup.bak"), "备份 (*.bak)")
+        if p:
+            try:
+                accounts.export_backup(pwd, p)
+                QMessageBox.information(self, "已导出", f"加密备份已保存到：{p}")
+            except Exception as exc:
+                QMessageBox.warning(self, "失败", str(exc))
+
+    def _acc_import(self):
+        from . import accounts
+        from PySide6.QtWidgets import QInputDialog
+        p, _ = QFileDialog.getOpenFileName(self, "选择备份", str(Path.home()), "备份 (*.bak)")
+        if not p:
+            return
+        pwd, ok = QInputDialog.getText(self, "备份密码", "输入备份密码：", QLineEdit.Password)
+        if not ok:
+            return
+        try:
+            n = accounts.import_backup(pwd, p)
+            QMessageBox.information(self, "已导入", f"恢复 {n} 个账号")
+            self._refresh_accounts()
+            self._refresh_status()
+        except ValueError as exc:
+            QMessageBox.warning(self, "失败", str(exc))
 
     def _refresh_history(self):
         for table, data in ((self.history_table, self.history), (self.fav_table, self.favorites)):

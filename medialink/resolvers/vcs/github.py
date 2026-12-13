@@ -57,20 +57,14 @@ class GitHubResolver(BaseResolver):
     def _direct_mode(self) -> bool:
         return bool(self.config.get("github", {}).get("direct", False))
 
-    def _pick_mirror(self, sample_url: str) -> str:
-        """HEAD 探测第一个可用镜像，返回镜像前缀；全失败返回空（用原始直链）。"""
-        if self._direct_mode():
-            return ""
-        for m in self._mirrors():
-            try:
-                r = requests.head(m + sample_url, headers={"User-Agent": UA},
-                                  timeout=10, allow_redirects=True)
-                ct = r.headers.get("Content-Type", "")
-                if r.status_code < 400 and "text/html" not in ct:
-                    return m
-            except Exception:
-                continue
-        return ""
+    def _pick_mirror(self, sample_url: str) -> tuple[str, list[dict]]:
+        """按配置测速选镜像，返回 (镜像前缀 或 '' 直连, 测速结果列表)。"""
+        from ...downloader import github_speed
+        try:
+            mirror, results = github_speed.choose(self.config.get("github", {}))
+            return mirror, [r.to_dict() for r in results]
+        except Exception:
+            return "", []
 
     def resolve(self, url: str) -> ResolveResult:
         url = url.rstrip("/")
@@ -92,16 +86,17 @@ class GitHubResolver(BaseResolver):
             return self._clone_result(url)
 
         filename = self._filename(url, p)
-        mirror = self._pick_mirror(url)
+        mirror, speed_results = self._pick_mirror(url)
         direct = (mirror + url) if mirror else url
         return ResolveResult(
-            type="cloud",
+            type="vcs",
             filename=filename,
             direct_url=direct,
             headers={"User-Agent": UA},
             extra={
                 "crawler": "github",
                 "mirror": mirror or "(direct)",
+                "mirror_speed": speed_results,
                 "original_url": url,
                 "kind": "file",
             },
@@ -136,14 +131,21 @@ class GitHubResolver(BaseResolver):
         return name or "download"
 
     def _clone_result(self, url: str) -> ResolveResult:
-        """仓库克隆：返回可克隆 URL + 镜像列表，由 pipeline 执行 git clone。"""
+        """仓库克隆：返回可克隆 URL + 按测速排序的镜像，由 pipeline 依次尝试。"""
+        from ...downloader import github_speed
         clone_url = url[:-4] if url.endswith(".git") else url
         if not clone_url.endswith(".git"):
             clone_url += ".git"
-        mirrors = [m + clone_url for m in self._mirrors()]
+        mirror_prefix, speed_results = self._pick_mirror(url)
+        # 测速可用的镜像优先，其余按配置顺序；去重
+        prefixes = []
+        if mirror_prefix:
+            prefixes.append(mirror_prefix)
+        prefixes += [m for m in self._mirrors() if m not in prefixes]
+        mirrors = [m + clone_url for m in prefixes]
         repo_name = clone_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git") or "repo"
         return ResolveResult(
-            type="cloud",
+            type="vcs",
             filename=repo_name,
             direct_url="",  # 克隆不走 HTTP 下载
             headers={},
@@ -152,6 +154,7 @@ class GitHubResolver(BaseResolver):
                 "kind": "clone",
                 "clone_url": clone_url,
                 "clone_mirrors": mirrors,
+                "mirror_speed": speed_results,
                 "repo_name": repo_name,
             },
         )
