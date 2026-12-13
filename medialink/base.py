@@ -62,3 +62,23 @@ def extract_urls(text: str) -> list[str]:
         if url not in out:
             out.append(url)
     return out
+
+
+def extract_queries(text: str, url_list: list[str] | None = None) -> list[str]:
+    """从输入中提取「非 URL 的自然语言查询」（用于维基百科等搜索型解析）。
+
+    按行切分：一行若不含 URL 且不是空行，整行当作一个查询词。
+    """
+    url_list = url_list if url_list is not None else extract_urls(text)
+    queries = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if any(u in line for u in url_list):
+            continue  # 含 URL 的行不当查询
+        if line.startswith(("#", "//", "- ", "http")):
+            continue
+        if line not in queries:
+            queries.append(line)
+    return queries

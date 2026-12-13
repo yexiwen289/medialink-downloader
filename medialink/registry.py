@@ -1,7 +1,7 @@
 """域名路由：从解析器注册表按域名匹配。"""
 from __future__ import annotations
 
-from .base import BaseResolver, extract_urls
+from .base import BaseResolver, extract_urls, extract_queries
 from .models import ResolveError, ResolveResult
 
 _REGISTRY: list[type[BaseResolver]] = []
@@ -133,7 +133,13 @@ def resolve_all(text: str, config: dict | None = None, enrich: bool = False,
     """
     config = config or {}
     results = []
-    for url in extract_urls(text):
+    urls = extract_urls(text)
+
+    # 自然语言输入 → 维基百科查询（伪 URL: wiki:<query>）
+    queries = extract_queries(text, urls) if config.get("wikipedia", {}).get("auto_search", True) else []
+    targets = urls + ["wiki:" + q for q in queries]
+
+    for url in targets:
         cls = next((c for c in _REGISTRY if c.match(url)), None)
         if cls is None:
             results.append((url, ResolveError("unsupported", "无对应解析器", url)))

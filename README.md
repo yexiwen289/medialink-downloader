@@ -62,7 +62,9 @@ python -m medialink.cli_full resolve -f links.txt --json # 从文件批量读取
 - **仓库克隆**：仓库主页 / `.git` / Gist → `git clone --depth 1`，原始 URL 优先，失败依次试镜像；已存在的目录自动 `git pull --ff-only`。配置 `github.clone_timeout`。
 - 实测：Raw 文件 9760 字节下载成功；仓库浅克隆成功（含 .git，HEAD 正确）。
 
-**支持 22 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
+**维基百科自然语言搜索**：直接输入查询词（如"量子纠缠"），无需链接——`wikipedia` 解析器自动把非 URL 输入当维基查询，搜索条目后产出**正文 txt + 完整 HTML + PDF + 条目图片**。配置 `wikipedia.auto_search`（默认 true）、`wikipedia.mirrors`（API base 列表，按顺序探测可达的）、`timeout`。直连被墙时需在 mirrors 里填可用镜像。本地模拟 API 端到端测试：四种文件全部落盘通过。
+
+**支持 23 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
 - 视频 6：B站/YouTube/抖音/快手/TikTok/X
 - 网盘 4：百度/夸克/123云盘/Mega
 - 音乐 8：网易云/QQ音乐/酷狗/酷我/Spotify/Apple Music/YouTube Music/SoundCloud

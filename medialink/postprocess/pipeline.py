@@ -25,6 +25,10 @@ def process(result: ResolveResult, outdir: str, cfg: dict | None = None) -> list
     if extra_data.get("kind") == "clone":
         return _git_clone(extra_data, outdir, cfg)
 
+    # 维基百科：正文 + HTML + PDF + 图片，全部落盘
+    if extra_data.get("crawler") == "wikipedia":
+        return _save_wiki(extra_data, result, outdir, cfg)
+
     saved = _process_core(result, outdir, cfg)
     extra = (result.extra or {}).get("extra_files") or []
     if not extra:
@@ -41,6 +45,56 @@ def process(result: ResolveResult, outdir: str, cfg: dict | None = None) -> list
             saved.append(str(dst))
         except Exception:
             continue  # 补充文件失败不影响主资源
+    return saved
+
+
+def _save_wiki(extra: dict, result, outdir: str, cfg: dict | None = None) -> list[str]:
+    """维基百科条目落盘：txt 正文 + html 网页 + pdf + 图片。"""
+    from pathlib import Path
+
+    cfg = cfg or {}
+    Path(outdir).mkdir(parents=True, exist_ok=True)
+    safe = Path(result.filename).stem or "wikipedia"
+    saved = []
+
+    # 1. 正文
+    text = extra.get("wiki_text") or ""
+    if text:
+        p = Path(outdir) / f"{safe}.txt"
+        p.write_text(text, encoding="utf-8")
+        saved.append(str(p))
+
+    # 2. HTML（加 basic 元信息，离线可读）
+    html = extra.get("wiki_html") or ""
+    if html:
+        p = Path(outdir) / f"{safe}.html"
+        head = f"<!doctype html><html><head><meta charset='utf-8'><title>{extra.get('title','')}</title></head><body>"
+        p.write_text(head + html + "</body></html>", encoding="utf-8")
+        saved.append(str(p))
+
+    # 3. PDF
+    pdf_url = extra.get("wiki_pdf_url") or ""
+    if pdf_url:
+        try:
+            p = Path(outdir) / f"{safe}.pdf"
+            download(pdf_url, str(p), cfg, {"User-Agent": "medialink/1.0"})
+            saved.append(str(p))
+        except Exception:
+            pass
+
+    # 4. 图片
+    images = extra.get("wiki_images") or []
+    if images:
+        imgdir = Path(outdir) / f"{safe}_images"
+        imgdir.mkdir(parents=True, exist_ok=True)
+        for im in images:
+            name = Path(im.get("filename") or "image").name
+            try:
+                p = imgdir / name
+                download(im["direct_url"], str(p), cfg, {"User-Agent": "medialink/1.0"})
+                saved.append(str(p))
+            except Exception:
+                continue
     return saved
 
 

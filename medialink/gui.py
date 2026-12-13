@@ -332,7 +332,7 @@ class MainWindow(QMainWindow):
         c1.addWidget(hint)
         self.input = QTextEdit()
         self.input.setObjectName("input")
-        self.input.setPlaceholderText("https://www.bilibili.com/video/BVxxx\nhttps://pan.quark.cn/s/xxxx")
+        self.input.setPlaceholderText("https://www.bilibili.com/video/BVxxx\nhttps://pan.quark.cn/s/xxxx\n也可直接输入维基百科查询词，如：量子纠缠")
         self.input.setFixedHeight(106)
         c1.addWidget(self.input)
         v.addWidget(card1)
@@ -434,9 +434,9 @@ class MainWindow(QMainWindow):
         card1, c1 = self._card("内置解析器")
         builtin = QTableWidget(len(_REGISTRY), 3)
         builtin.setHorizontalHeaderLabels(["类型", "平台", "域名"])
-        labels = {"video": "视频", "cloud": "网盘", "music": "音乐", "web": "通用爬取", "vcs": "代码仓库"}
+        labels = {"video": "视频", "cloud": "网盘", "music": "音乐", "web": "通用爬取", "vcs": "代码仓库", "wiki": "百科"}
         r = 0
-        for typ in ("video", "cloud", "music", "web", "vcs"):
+        for typ in ("video", "cloud", "music", "web", "vcs", "wiki"):
             for cls in _REGISTRY:
                 if getattr(cls, "result_type", "") != typ:
                     continue
