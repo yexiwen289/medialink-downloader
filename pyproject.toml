@@ -9,6 +9,7 @@ dependencies = [
   "PyYAML>=6.0",
   "beautifulsoup4>=4.12",
   "websocket-client>=1.6",
+  "win11toast>=0.3; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

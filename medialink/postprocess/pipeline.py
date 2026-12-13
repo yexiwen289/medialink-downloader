@@ -35,20 +35,40 @@ def process(result: ResolveResult, outdir: str, cfg: dict | None = None) -> list
 
     saved = _process_core(result, outdir, cfg)
     extra = (result.extra or {}).get("extra_files") or []
-    if not extra:
-        return saved
-    # 通爬补充文件：避开与主结果同名，落到 _crawl 子目录
-    crawl_dir = Path(outdir) / "_crawl"
-    crawl_dir.mkdir(parents=True, exist_ok=True)
+    if extra:
+        # 通爬补充文件：避开与主结果同名，落到 _crawl 子目录
+        crawl_dir = Path(outdir) / "_crawl"
+        crawl_dir.mkdir(parents=True, exist_ok=True)
+        cfg = cfg or {}
+        for f in extra:
+            name = Path(f.get("filename") or "download").name
+            dst = crawl_dir / name
+            try:
+                download(f["direct_url"], str(dst), cfg, f.get("headers") or {})
+                saved.append(str(dst))
+            except Exception:
+                continue  # 补充文件失败不影响主资源
+
+    # 完整性校验：对实际下载的大文件校验，文本/任务信息文件跳过
+    from ..checksum import maybe_verify
     cfg = cfg or {}
-    for f in extra:
-        name = Path(f.get("filename") or "download").name
-        dst = crawl_dir / name
-        try:
-            download(f["direct_url"], str(dst), cfg, f.get("headers") or {})
-            saved.append(str(dst))
-        except Exception:
-            continue  # 补充文件失败不影响主资源
+    if cfg.get("checksum", {}).get("enabled"):
+        for p in saved:
+            fp = Path(p)
+            if not fp.is_file() or fp.stat().st_size < 1:
+                continue
+            if fp.suffix.lower() in (".txt", ".html", ".json", ".bak"):
+                continue
+            try:
+                ok, actual, expected = maybe_verify(fp, cfg)
+                if ok is False:
+                    fp.with_suffix(fp.suffix + ".BAD").write_text(
+                        f"checksum mismatch\nexpected: {expected}\nactual:   {actual}\n", encoding="utf-8")
+                    raise RuntimeError(f"校验失败: {fp.name} 期望 {expected} 实际 {actual}")
+            except RuntimeError:
+                raise
+            except Exception:
+                pass  # 校验本身出错不阻塞下载
     return saved
 
 
@@ -150,11 +170,13 @@ def _git_clone(extra: dict, outdir: str, cfg: dict | None = None) -> list[str]:
 
     urls = [extra.get("clone_url", "")] + list(extra.get("clone_mirrors") or [])
     timeout = int(cfg.get("github", {}).get("clone_timeout", 300))
+    from ..net import git_proxy_args
+    proxy_args = git_proxy_args(cfg)
     for u in urls:
         if not u:
             continue
         try:
-            subprocess.run(["git", "clone", "--depth", "1", u, str(dest)],
+            subprocess.run(["git"] + proxy_args + ["clone", "--depth", "1", u, str(dest)],
                            check=True, capture_output=True, timeout=timeout)
             return [str(dest)]
         except Exception:

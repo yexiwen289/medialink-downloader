@@ -44,13 +44,15 @@ class SpeedResult:
         return asdict(self)
 
 
-def test_mirror(mirror: str, sample_url: str = SAMPLE_URL, timeout: int = 12) -> SpeedResult:
+def test_mirror(mirror: str, sample_url: str = SAMPLE_URL, timeout: int = 12, config: dict | None = None) -> SpeedResult:
     """测单个镜像：TTFB + 吞吐。"""
     url = mirror.rstrip("/") + "/" + sample_url if not sample_url.startswith(mirror) else sample_url
     try:
+        from ..net import get_proxies
+        proxies = get_proxies(config, url)
         t0 = time.monotonic()
         with requests.get(url, headers={"User-Agent": UA}, stream=True, timeout=timeout,
-                          allow_redirects=True) as r:
+                          proxies=proxies, allow_redirects=True) as r:
             ttfb = (time.monotonic() - t0) * 1000
             if r.status_code >= 400 or "text/html" in r.headers.get("Content-Type", ""):
                 return SpeedResult(mirror=mirror, ok=False, error=f"HTTP {r.status_code}/HTML")
@@ -67,11 +69,11 @@ def test_mirror(mirror: str, sample_url: str = SAMPLE_URL, timeout: int = 12) ->
         return SpeedResult(mirror=mirror, ok=False, error=type(exc).__name__)
 
 
-def test_all(mirrors: list[str], sample_url: str = SAMPLE_URL, timeout: int = 12) -> list[SpeedResult]:
+def test_all(mirrors: list[str], sample_url: str = SAMPLE_URL, timeout: int = 12, config: dict | None = None) -> list[SpeedResult]:
     """并发测所有镜像，按速度降序返回（可用优先）。"""
     results = []
     with ThreadPoolExecutor(max_workers=min(8, len(mirrors) or 1)) as pool:
-        futs = {pool.submit(test_mirror, m, sample_url, timeout): m for m in mirrors}
+        futs = {pool.submit(test_mirror, m, sample_url, timeout, config): m for m in mirrors}
         for fut in as_completed(futs):
             results.append(fut.result())
     results.sort(key=lambda r: (r.ok, r.speed_bps))
@@ -79,7 +81,7 @@ def test_all(mirrors: list[str], sample_url: str = SAMPLE_URL, timeout: int = 12
     return results
 
 
-def choose(config: dict) -> tuple[str, list[SpeedResult]]:
+def choose(config: dict, global_config: dict | None = None) -> tuple[str, list[SpeedResult]]:
     """按配置选镜像，返回 (镜像前缀 或 '' 表示直连, 测速结果列表)。
 
     config 为 config['github'] 段。
@@ -99,12 +101,12 @@ def choose(config: dict) -> tuple[str, list[SpeedResult]]:
     if policy == "custom":
         # 顺序探测第一个可用
         for m in mirrors:
-            r = test_mirror(m)
+            r = test_mirror(m, config=global_config)
             if r.ok:
                 return m, [r]
         return "", [SpeedResult(mirror=m, ok=False, error="unavailable") for m in mirrors]
 
     # fastest（默认）：并发测速选最快
-    results = test_all(mirrors)
+    results = test_all(mirrors, config=global_config)
     usable = [r for r in results if r.ok and r.speed_bps > 0]
     return (usable[0].mirror if usable else ""), results

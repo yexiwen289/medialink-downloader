@@ -61,7 +61,7 @@ class GitHubResolver(BaseResolver):
         """按配置测速选镜像，返回 (镜像前缀 或 '' 直连, 测速结果列表)。"""
         from ...downloader import github_speed
         try:
-            mirror, results = github_speed.choose(self.config.get("github", {}))
+            mirror, results = github_speed.choose(self.config.get("github", {}), self.config)
             return mirror, [r.to_dict() for r in results]
         except Exception:
             return "", []

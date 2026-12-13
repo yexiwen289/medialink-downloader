@@ -53,6 +53,13 @@ class WikipediaResolver(BaseResolver):
     def _session(self) -> requests.Session:
         s = requests.Session()
         s.headers.update({"User-Agent": UA, "Accept": "application/json, text/html, */*"})
+        try:
+            from ...net import get_proxies
+            proxies = get_proxies(self.config)
+            if proxies:
+                s.proxies.update(proxies)
+        except Exception:
+            pass
         return s
 
     def _pick_base(self, s: requests.Session) -> str:

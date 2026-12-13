@@ -21,6 +21,22 @@ import requests
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"
 
+# 全局进度钩子 set_progress_hook(cb)：cb(done_bytes, total_bytes)
+_progress_hook = None
+
+
+def set_progress_hook(cb):
+    global _progress_hook
+    _progress_hook = cb
+
+
+def _tick(done: int, total: int):
+    if _progress_hook and total:
+        try:
+            _progress_hook(done, total)
+        except Exception:
+            pass
+
 
 # ---------------- 限速器（令牌桶，全局共享） ----------------
 class RateLimiter:
@@ -51,18 +67,26 @@ class RateLimiter:
                 time.sleep(max(0.01, n / self.rate))
 
 
-def make_session(headers: dict[str, str] | None = None, cookie: str = "") -> requests.Session:
+def make_session(headers: dict[str, str] | None = None, cookie: str = "",
+                 config: dict | None = None, url: str = "") -> requests.Session:
     s = requests.Session()
     s.headers.update({"User-Agent": UA, **(headers or {})})
     if cookie:
         s.headers["Cookie"] = cookie
+    try:
+        from ..net import get_proxies
+        proxies = get_proxies(config, url)
+        if proxies:
+            s.proxies.update(proxies)
+    except Exception:
+        pass
     return s
 
 
 def download_http(url: str, dst: str, headers: dict[str, str] | None = None, cookie: str = "",
-                  limiter: RateLimiter | None = None) -> str:
+                  limiter: RateLimiter | None = None, config: dict | None = None) -> str:
     """单连接流式下载（兼容所有直链）。支持断点续传（服务端接受 Range）。"""
-    session = make_session(headers, cookie)
+    session = make_session(headers, cookie, config, url)
     h = dict(headers or {})
     meta_path = dst + ".meta"
     offset = 0
@@ -83,21 +107,25 @@ def download_http(url: str, dst: str, headers: dict[str, str] | None = None, coo
             offset = 0
         resp.raise_for_status()
         Path(meta_path).write_text(json.dumps({"url": url, "complete": False}), encoding="utf-8")
+        done = offset
+        total = int(resp.headers.get("Content-Length", 0)) + offset if resp.headers.get("Content-Length") else 0
         with open(dst, mode) as f:
             for chunk in resp.iter_content(1 << 16):
                 if chunk:
                     f.write(chunk)
+                    done += len(chunk)
                     if limiter:
                         limiter.acquire(len(chunk))
+                    _tick(done, total)
     Path(meta_path).write_text(json.dumps({"url": url, "complete": True}), encoding="utf-8")
     return dst
 
 
-def _probe(url: str, headers: dict[str, str] | None, cookie: str) -> tuple[bool, int]:
+def _probe(url: str, headers: dict[str, str] | None, cookie: str, config: dict | None = None) -> tuple[bool, int]:
     """返回 (是否支持 Range, 文件总大小)。用 Range 0-0 探测，避免 HEAD 被 412。"""
     h = dict(headers or {})
     h["Range"] = "bytes=0-0"
-    session = make_session(h, cookie)
+    session = make_session(h, cookie, config, url)
     try:
         with session.get(url, stream=True, timeout=30, allow_redirects=True) as r:
             if r.status_code != 206:
@@ -124,7 +152,7 @@ def _speed(url: str) -> str:
 def _fetch_range(
     url: str, start: int, end: int, dst: str, index: int,
     headers: dict[str, str] | None, cookie: str, limiter: RateLimiter,
-    slow_threshold: int = 0, retries: int = 3,
+    slow_threshold: int = 0, retries: int = 3, config: dict | None = None,
 ) -> None:
     """下载一个分片到 dst.part{index}，带断点续传、限速、慢连接换线。"""
     part = f"{dst}.part{index}"
@@ -150,7 +178,7 @@ def _fetch_range(
         h["Range"] = f"bytes={cur}-{end}"
         mode = "ab" if cur > start else "wb"
         try:
-            with make_session(h, cookie).get(target_url, stream=True, timeout=(15, 60)) as r:
+            with make_session(h, cookie, config, target_url).get(target_url, stream=True, timeout=(15, 60)) as r:
                 if r.status_code not in (200, 206):
                     raise RuntimeError(f"HTTP {r.status_code}")
                 if r.status_code == 200 and cur > start:
@@ -169,6 +197,7 @@ def _fetch_range(
                         chunk_bytes += len(chunk)
                         if limiter:
                             limiter.acquire(len(chunk))
+                        _tick(cur, end + 1)
                         # 慢连接检测：每 4 秒评估一次瞬时速度
                         elapsed = time.monotonic() - chunk_start
                         if slow_threshold and elapsed >= 4:
@@ -193,6 +222,7 @@ def download_range(
     url: str, dst: str, total: int, connections: int,
     headers: dict[str, str] | None, cookie: str,
     limiter: RateLimiter | None = None, slow_threshold: int = 0,
+    config: dict | None = None,
 ) -> str:
     """HTTP Range 分片并发下载，断点续传，顺序拼接。"""
     n = max(1, min(int(connections), 32))
@@ -208,7 +238,7 @@ def download_range(
     try:
         with ThreadPoolExecutor(max_workers=n) as pool:
             futures = [
-                pool.submit(_fetch_range, url, s, e, dst, i, headers, cookie, limiter, slow_threshold)
+                pool.submit(_fetch_range, url, s, e, dst, i, headers, cookie, limiter, slow_threshold, config)
                 for s, e, i in ranges
             ]
             for fut in futures:
@@ -282,8 +312,8 @@ def download(url: str, dst: str, cfg: dict | None = None, headers: dict[str, str
     if cfg.get("accelerate", "auto") != "single":
         conns = int(cfg.get("connections", 8))
         min_size = int(cfg.get("range_min_size", 1 << 20))
-        supported, total = _probe(url, headers, cookie)
+        supported, total = _probe(url, headers, cookie, cfg)
         if supported and total >= min_size and conns > 1:
-            return download_range(url, dst, total, conns, headers, cookie, limiter, slow_threshold)
+            return download_range(url, dst, total, conns, headers, cookie, limiter, slow_threshold, cfg)
 
-    return download_http(url, dst, headers, cookie, limiter)
+    return download_http(url, dst, headers, cookie, limiter, cfg)

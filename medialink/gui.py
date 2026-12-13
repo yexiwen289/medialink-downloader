@@ -190,7 +190,9 @@ class ResolveWorker(QObject):
     def run(self):
         try:
             load_resolvers()
-            self.done.emit(resolve_all(self.text, self.cfg, enrich=self.enrich, text_mode=self.text_mode))
+            from .ai import expand_input
+            text = expand_input(self.text, self.cfg)
+            self.done.emit(resolve_all(text, self.cfg, enrich=self.enrich, text_mode=self.text_mode))
         except Exception as exc:
             self.error.emit(str(exc))
 
@@ -211,7 +213,8 @@ class DownloadWorker(QObject):
         from .postprocess.pipeline import process
 
         load_resolvers()
-        items = resolve_all(self.text, self.cfg, enrich=getattr(self, "enrich", False), text_mode=getattr(self, "text_mode", False))
+        from .ai import expand_input
+        items = resolve_all(expand_input(self.text, self.cfg), self.cfg, enrich=getattr(self, "enrich", False), text_mode=getattr(self, "text_mode", False))
         results = []
         total = len(items)
         for i, (url, result) in enumerate(items, 1):
@@ -401,7 +404,7 @@ class MainWindow(QMainWindow):
         c1.addWidget(hint)
         self.input = QTextEdit()
         self.input.setObjectName("input")
-        self.input.setPlaceholderText("https://www.bilibili.com/video/BVxxx\nhttps://pan.quark.cn/s/xxxx\n也可直接输入维基百科查询词，如：量子纠缠")
+        self.input.setPlaceholderText("https://www.bilibili.com/video/BVxxx\nhttps://pan.quark.cn/s/xxxx\n维基查询直接输关键词；LLM 编排以 ai: 开头")
         self.input.setFixedHeight(106)
         c1.addWidget(self.input)
         v.addWidget(card1)

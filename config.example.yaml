@@ -82,3 +82,24 @@ slow_threshold: 0           # 慢连接阈值 B/s（0=关闭自动换线）
 ui:                        # GUI 体验
   theme: light              # light | dark
   clipboard_watch: false    # true=自动检测剪贴板里的新分享链接
+
+proxy:                     # 全局代理（下载/GitHub/维基/网页请求）
+  enabled: false
+  http: ""                   # http://127.0.0.1:7890
+  https: ""                  # 留空则用 socks5 或 http
+  socks5: ""                 # socks5://127.0.0.1:1080
+  bypass_local: true         # 本机回环（Gopeed/aria2）不走代理
+
+checksum:                  # 下载完整性校验
+  enabled: false
+  algorithm: sha256          # sha256 | sha1 | md5
+  expected: ""               # 可选：指定期望哈希（留空则查 .sha256 旁文件或响应头）
+
+notify:                    # Windows 通知中心下载进度（需 win11toast）
+  enabled: false
+
+llm:                       # LLM 自然语言任务编排（CLI: ai <指令>；GUI: ai: 前缀）
+  enabled: false
+  base_url: "https://api.openai.com/v1"   # OpenAI 兼容端点
+  api_key: ""
+  model: "gpt-4o-mini"

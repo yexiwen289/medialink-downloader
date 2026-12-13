@@ -163,6 +163,24 @@ def cmd_download(args) -> int:
         print("错误：请提供链接或使用 -f 指定文件", file=sys.stderr)
         return 2
 
+    # Windows 通知中心：下载进度
+    if cfg.get("notify", {}).get("enabled"):
+        try:
+            from . import notify
+            from .downloader.http import set_progress_hook
+            notify.configure(cfg)
+            state = {"last": -1}
+
+            def _on_progress(done, total):
+                pct = int(done * 100 / total) if total else 0
+                if pct >= state["last"] + 10 or pct == 100:
+                    state["last"] = pct
+                    notify.progress(pct, f"{done // 1024 // 1024}/{total // 1024 // 1024} MB")
+
+            set_progress_hook(_on_progress)
+        except Exception:
+            pass
+
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     ok = fail = 0
@@ -184,6 +202,34 @@ def cmd_download(args) -> int:
     if not args.json:
         print(f"\n完成：成功 {ok}，失败 {fail}")
     return 0 if ok else 1
+
+
+def cmd_ai(args) -> int:
+    """LLM 任务编排：自然语言 → 计划 → 执行。"""
+    load_resolvers()
+    from . import ai as aimod
+    cfg = _load_config(args.config)
+    prompt = " ".join(args.prompt).strip()
+    if not prompt:
+        print("错误：请提供指令，如 `ai 下载这个视频 https://...`", file=sys.stderr)
+        return 2
+
+    if not aimod.is_configured(cfg):
+        print("错误：LLM 未配置。请在 config.yaml llm 段填 enabled/base_url/api_key/model", file=sys.stderr)
+        return 2
+
+    try:
+        plan = aimod.plan(prompt, cfg)
+    except Exception as exc:
+        print(f"编排失败: {exc}", file=sys.stderr)
+        return 1
+
+    if not args.json:
+        print(f"[计划] intent={plan['intent']} targets={plan['targets']}")
+    results = aimod.execute(plan, cfg, enrich=getattr(args, "enrich", False), text_mode=getattr(args, "text", False))
+    for url, result in results:
+        print(_format_result(url, result, args.json))
+    return 0 if any(not isinstance(r, ResolveError) for _, r in results) else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -219,6 +265,13 @@ def build_parser() -> argparse.ArgumentParser:
     link_args(p)
     p.add_argument("-o", "--outdir", default="downloads")
     p.set_defaults(func=cmd_download)
+
+    p = sub.add_parser("ai", help="LLM 自然语言任务编排（需配置 llm）")
+    common(p)
+    p.add_argument("prompt", nargs="+", help="自然语言指令")
+    p.add_argument("-e", "--enrich", action="store_true")
+    p.add_argument("-t", "--text", action="store_true")
+    p.set_defaults(func=cmd_ai)
     return ap
 
 

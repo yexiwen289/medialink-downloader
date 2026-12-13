@@ -74,7 +74,14 @@ python -m medialink.cli_full resolve -f links.txt --json # 从文件批量读取
 - **GitHub 镜像测速**：并发实测各镜像 TTFB + 吞吐（含延迟计入有效速度），按速度降序选最快。`github.mirror_policy`: `fastest`(默认) / `fixed` / `custom` / `direct`，可设 `fixed_mirror` / `custom_mirrors`。测速明细存 `extra.mirror_speed`。本地三镜像测试：55ms 镜像排第一、505ms 排最后。
 - **多账号 + 加密备份**：`~/.medialink/accounts.json` 存多账号（平台/备注/主账号/cookie/token），主账号自动注入解析凭证（兼容旧 config.yaml）。GUI「账号管理」页增删改/设主账号；认证备份用 PBKDF2(20万次)+Fernet 加密导出/导入 `.bak`，密码错误拒绝、明文不落盘。
 
-**支持 28 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
+**第三批功能（用户从 20 个候选中选）**：
+- **全局代理**：`proxy.http/https/socks5`，下载/GitHub 测速/维基/网页请求/git clone 统一走代理，本机回环自动绕过。`net.py` 集中管理。
+- **哈希校验**：`checksum.enabled/algorithm/expected`，下载后算 MD5/SHA1/SHA256，期望值来自配置/`.sha256` 旁文件/响应头；不匹配写 `.BAD` 文件并报错。
+- **小红书解析**：`xiaohongshu` 解析器（第 29 个平台），图文多图/视频直链，短链跟随跳转；字段常变、失败给明确提示。
+- **通知中心进度**：`notify.enabled`（需 win11toast），下载进度实时更新 Windows toast；系统不允许时静默降级。
+- **LLM 任务编排**：`llm.base_url/api_key/model`（OpenAI 兼容），CLI `ai 下载这个视频 https://...`，GUI 输入 `ai: 指令`；自然语言 → JSON 计划 → 调现有解析器。未配置给明确提示。
+
+**支持 29 个内置平台 + yt-dlp 全站兜底（1700+ 站点）**：
 - 视频 6：B站/YouTube/抖音/快手/TikTok/X
 - 网盘 4：百度/夸克/123云盘/Mega
 - 音乐 8：网易云/QQ音乐/酷狗/酷我/Spotify/Apple Music/YouTube Music/SoundCloud
